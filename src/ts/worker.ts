@@ -58,8 +58,47 @@ const cardStatuses = new Set<CardStatus>(["yet", "now", "done", "stop"]);
 const cardTags = new Set<CardTag>(["マンガ", "アニメ", "ラノベ", "ゲーム"]);
 const cardStatusOrder: CardStatus[] = ["yet", "now", "done", "stop"];
 
+const securityHeaders: Record<string, string> = {
+    "Content-Security-Policy":
+        "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; " +
+        "font-src https://fonts.gstatic.com; img-src 'self' data: blob:; " +
+        "connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; " +
+        "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+};
+
+function withHeaders(response: Response, options: { noStore?: boolean } = {}): Response {
+    const apply = (headers: Headers): void => {
+        for (const [name, value] of Object.entries(securityHeaders)) {
+            if (!headers.has(name)) {
+                headers.set(name, value);
+            }
+        }
+        if (options.noStore) {
+            headers.set("Cache-Control", "no-store");
+        }
+    };
+    try {
+        apply(response.headers);
+        return response;
+    } catch {
+        const headers = new Headers(response.headers);
+        apply(headers);
+        return new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers,
+        });
+    }
+}
+
 function json(data: unknown, status = 200): Response {
-    return Response.json(data, { status });
+    return withHeaders(Response.json(data, { status }), { noStore: true });
 }
 
 function createAuth(env: Env, origin: string) {
@@ -981,15 +1020,15 @@ export default {
         try {
             if (url.pathname.startsWith("/api/auth/")) {
                 const auth = createAuth(env, url.origin);
-                return auth.handler(request);
+                return withHeaders(await auth.handler(request), { noStore: true });
             }
             if (url.pathname.startsWith("/api/")) {
                 return await handleApi(request, env);
             }
-            return env.ASSETS.fetch(request);
+            return withHeaders(await env.ASSETS.fetch(request));
         } catch (error) {
             console.error("Media Kanban request failed.", error);
-            return json({ error: "The request could not be completed. Check the Worker logs." }, 500);
+            return json({ error: "処理を完了できませんでした。時間をおいて再度お試しください。" }, 500);
         }
     },
 };

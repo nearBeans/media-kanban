@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+
+const port = 8799;
+const origin = `http://127.0.0.1:${port}`;
+const wrangler = join("node_modules", "wrangler", "bin", "wrangler.js");
+const persistDir = mkdtempSync(join(tmpdir(), "media-kanban-smoke-"));
+let server;
+
+function stopServer() {
+    if (!server) {
+        return;
+    }
+    if (process.platform === "win32") {
+        spawnSync("taskkill", ["/pid", String(server.pid), "/t", "/f"], { stdio: "ignore" });
+    } else {
+        server.kill("SIGTERM");
+    }
+    server = undefined;
+}
+
+async function waitForServer() {
+    const deadline = Date.now() + 30_000;
+    let lastError;
+    while (Date.now() < deadline) {
+        try {
+            const response = await fetch(`${origin}/api/setup-status`);
+            if (response.ok) {
+                return;
+            }
+            lastError = new Error(`Server responded with ${response.status}.`);
+        } catch (error) {
+            lastError = error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw lastError ?? new Error("The local Worker did not start in time.");
+}
+
+before(async () => {
+    const migrate = spawnSync(
+        process.execPath,
+        [wrangler, "d1", "migrations", "apply", "media-kanban-dev", "--local", "--persist-to", persistDir],
+        { encoding: "utf8", env: { ...process.env, WRANGLER_SEND_METRICS: "false" } },
+    );
+    assert.equal(migrate.status, 0, migrate.stderr || migrate.stdout);
+
+    server = spawn(
+        process.execPath,
+        [
+            wrangler,
+            "dev",
+            "--local",
+            "--ip", "127.0.0.1",
+            "--port", String(port),
+            "--persist-to", persistDir,
+            "--var", "BETTER_AUTH_SECRET:smoke-test-secret-that-is-longer-than-32-characters",
+            "--var", "INITIAL_SETUP_CODE:smoke-test-setup-code",
+            "--var", "RESEND_FROM_EMAIL:Media Kanban <recovery@example.invalid>",
+        ],
+        {
+            env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
+            stdio: ["ignore", "pipe", "pipe"],
+        },
+    );
+    await waitForServer();
+});
+
+after(() => {
+    stopServer();
+    try {
+        rmSync(persistDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {
+        // Temporary directory cleanup is best-effort on Windows.
+    }
+});
+
+test("serves the app with security headers", async () => {
+    const response = await fetch(`${origin}/`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type") ?? "", /text\/html/);
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(response.headers.get("x-frame-options"), "DENY");
+    assert.match(response.headers.get("content-security-policy") ?? "", /default-src 'self'/);
+    assert.match(response.headers.get("strict-transport-security") ?? "", /max-age=31536000/);
+    const html = await response.text();
+    assert.match(html, /<title>Media Kanban<\/title>/);
+    assert.match(html, /id="card-editor-dialog"/);
+});
+
+test("serves static assets and JS bundle", async () => {
+    for (const path of ["/favicon.svg", "/robots.txt", "/src/css/style.css", "/src/js/main.js"]) {
+        const response = await fetch(`${origin}${path}`);
+        assert.equal(response.status, 200, path);
+    }
+});
+
+test("reports first-run setup availability", async () => {
+    const response = await fetch(`${origin}/api/setup-status`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), { initialRegistrationAvailable: true });
+});
+
+test("protects card endpoints", async () => {
+    const unauthorized = await fetch(`${origin}/api/cards`);
+    assert.equal(unauthorized.status, 401);
+    assert.match(unauthorized.headers.get("content-security-policy") ?? "", /default-src 'self'/);
+
+    const crossOrigin = await fetch(`${origin}/api/cards`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: "https://attacker.invalid" },
+        body: JSON.stringify({ title: "x", status: "yet", tags: ["マンガ"] }),
+    });
+    assert.equal(crossOrigin.status, 403);
+
+    const missingOrigin = await fetch(`${origin}/api/cards`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "x", status: "yet", tags: ["マンガ"] }),
+    });
+    assert.equal(missingOrigin.status, 403);
+
+    const sameOrigin = await fetch(`${origin}/api/cards`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: origin },
+        body: JSON.stringify({ title: "x", status: "yet", tags: ["マンガ"] }),
+    });
+    assert.equal(sameOrigin.status, 401);
+});
+
+test("registration requires the setup code", async () => {
+    const wrongCode = await fetch(`${origin}/api/registration/context`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: origin },
+        body: JSON.stringify({ code: "wrong-code", name: "Tester" }),
+    });
+    assert.equal(wrongCode.status, 403);
+
+    const invalidBody = await fetch(`${origin}/api/registration/context`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: origin },
+        body: JSON.stringify({ code: "smoke-test-setup-code" }),
+    });
+    assert.equal(invalidBody.status, 400);
+
+    const accepted = await fetch(`${origin}/api/registration/context`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: origin },
+        body: JSON.stringify({ code: "smoke-test-setup-code", name: "Tester" }),
+    });
+    assert.equal(accepted.status, 200);
+    const body = await accepted.json();
+    assert.match(body.context, /^[0-9a-f]{64}$/);
+});
+
+test("unknown API routes return JSON 404", async () => {
+    const response = await fetch(`${origin}/api/does-not-exist`);
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), { error: "Not found." });
+});

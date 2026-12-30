@@ -5,10 +5,12 @@
   "main": "index.js",
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc --project tsconfig.json && node node_modules/typescript/bin/tsc --project tsconfig.worker.json && node build.mjs",
+    "typecheck": "node node_modules/typescript/bin/tsc --project tsconfig.json && node node_modules/typescript/bin/tsc --project tsconfig.worker.json",
     "db:migrate:local": "npx wrangler d1 migrations apply media-kanban-dev --local",
     "db:migrate:remote": "npx wrangler d1 migrations apply media-kanban-dev --remote",
-    "dev": "npx wrangler dev",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "npm run build && npx wrangler dev",
+    "deploy": "npm run build && npx wrangler deploy",
+    "test": "npm run build && node --test tests/*.test.mjs"
   },
   "keywords": [],
   "author": "",

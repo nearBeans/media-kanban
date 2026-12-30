@@ -1,64 +1,87 @@
-# Cloudflare setup
+# Cloudflare セットアップ・デプロイ手順
 
-## Worker secrets
+## 1. 前提
 
-Set these values as Worker secrets before using authentication and email recovery:
+- Cloudflare アカウントで `mofh.dev` ゾーンが管理されていること
+- `npx wrangler login` 済みであること（非対話環境では `CLOUDFLARE_API_TOKEN` を設定）
+- 送信元 `recovery@medikan.mofh.dev` を Resend で検証済みであること
+- `wrangler.jsonc` の D1 データベース `media-kanban-dev`（ID: `7ca7bb65-9909-42e9-8803-bcfbc4945407`）が対象環境であること
+
+## 2. Worker secrets
+
+本番 Worker には次の secret を設定する。値はチャットやリポジトリに書かない。
 
 ```powershell
-# Generate a random value for BETTER_AUTH_SECRET, then enter it when prompted.
+# BETTER_AUTH_SECRET: 32文字以上のランダム値
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 npx wrangler secret put BETTER_AUTH_SECRET
 
-# Generate a different random value for the one-time initial registration code.
+# INITIAL_SETUP_CODE: 初回アカウント登録専用の別のランダム値
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 npx wrangler secret put INITIAL_SETUP_CODE
 
-# Create a sending-only API key in Resend, restricted to the verified medikan.mofh.dev domain.
+# Resend の送信専用 API キー（medikan.mofh.dev に制限）
 npx wrangler secret put RESEND_API_KEY
-
-# Create a Laya API key and keep it server-side for CSV row analysis.
-npx wrangler secret put LAYA_API_KEY
 ```
 
-Use a randomly generated `BETTER_AUTH_SECRET` of at least 32 characters. Choose a separate, high-entropy `INITIAL_SETUP_CODE`. Never commit or paste secret values into chat. `RESEND_FROM_EMAIL` is configured as the non-secret Worker variable `Media Kanban <recovery@medikan.mofh.dev>` in `wrangler.jsonc`; verify that sender domain in Resend before sending.
-
-For local development, create an ignored `.dev.vars` file in the project root:
-
-```dotenv
-BETTER_AUTH_SECRET=replace-with-a-random-secret-at-least-32-characters
-INITIAL_SETUP_CODE=replace-with-a-separate-random-code
-RESEND_API_KEY=replace-with-your-resend-api-key
-LAYA_API_KEY=replace-with-your-laya-api-key
-```
-
-The Laya key is used only by the authenticated Worker proxy during CSV import. It is never sent to the browser. For each non-empty work row, the proxy sends the title and every CSV column to Laya and requests a progress status and media-type classification. The editor can review or change those suggestions before importing. CSV import/export remains usable without the key; if analysis is unavailable, set the status and media type manually. Configure the key locally in the ignored `.dev.vars` file and in production with `npx wrangler secret put LAYA_API_KEY`.
-
-## Database and deployment
-
-Apply pending migrations and build/deploy the Worker. Account recovery uses migrations `0004_add_account_recovery.sql` and `0005_add_email_recovery.sql`:
-
-```powershell
-npm run db:migrate:remote
-npm run build
-npx wrangler deploy
-```
-
-The application uses the Worker `DB` binding configured in `wrangler.jsonc`. Authentication is passkey-only; email/password sign-in is disabled.
-
-## Account recovery
-
-After signing in, open **復旧設定**, enter an email address, and follow the confirmation link sent to that address. The address becomes the recovery address only after it is verified.
-
-If every passkey is lost, request a recovery code using the verified email address, then enter the emailed code under **アカウント復旧** and register a new passkey. Codes expire after 20 minutes and are single-use; only a salted hash is stored. Email requests are limited to one per minute and five per address per day. Completing recovery invalidates all existing sessions and old passkeys. If passkey registration is interrupted, the code is temporarily reserved for up to 10 minutes and can then be tried again.
-
-Email recovery depends on the security of the mailbox and is not a separate identity-verification channel. Anyone who controls the verified mailbox can request an account recovery code.
-
-## First account
-
-On the deployed site, enter the `INITIAL_SETUP_CODE` and choose a display name, then complete the browser's passkey registration prompt. The initial account is claimed only after the WebAuthn registration verifies successfully. Once registration is complete, remove the setup code from the Worker:
+- `RESEND_FROM_EMAIL` は `wrangler.jsonc` の非 secret 変数 `Media Kanban <recovery@medikan.mofh.dev>`。
+- 初回アカウント登録が完了したら `INITIAL_SETUP_CODE` は削除する。
 
 ```powershell
 npx wrangler secret delete INITIAL_SETUP_CODE
 ```
 
-The database also prevents another initial account from being registered after the first one is created.
+ローカル開発用はプロジェクトルートの `.dev.vars`（Git 管理外）。
+
+```dotenv
+BETTER_AUTH_SECRET=replace-with-a-random-secret-at-least-32-characters
+INITIAL_SETUP_CODE=replace-with-a-separate-random-code
+RESEND_API_KEY=replace-with-your-resend-api-key
+```
+
+## 3. リリース前チェック
+
+```powershell
+npm run typecheck
+npm test
+```
+
+`npm test` は一時 D1 環境で Worker を起動し、静的配信・セキュリティヘッダー・認証必須・オリジン検査・初回登録コード検証・404 を確認する。
+
+手動でも次を確認する。
+
+- [ ] `npm run dev` でログイン、カード追加・編集・削除・移動、表ビュー、CSV エクスポートが動く
+- [ ] スマホ幅で列スワイプとカード状態セレクトが動く
+- [ ] 復旧用メールアドレスの確認メールが届き、リンクから確認できる
+- [ ] 復旧コードで新しいパスキーを登録し、再ログインできる
+- [ ] 本番で `BETTER_AUTH_SECRET` が32文字以上、`INITIAL_SETUP_CODE` が初期登録後に削除済み
+
+## 4. デプロイ
+
+```powershell
+npm run db:migrate:remote
+npm run deploy
+```
+
+- `npm run deploy` は型チェック・フロントエンドビルド・`dist/` 生成の後に `wrangler deploy` を実行する。
+- カスタムドメイン `medikan.mofh.dev` を Worker に紐づける（Cloudflare ダッシュボードの Workers → Settings → Domains & Routes、または `wrangler.jsonc` の `routes`）。
+- デプロイ後、`https://medikan.mofh.dev/` が 200 で表示され、セキュリティヘッダー（CSP / HSTS / `X-Content-Type-Options`）が付いていることを確認する。
+
+## 5. 初回アカウント
+
+1. デプロイしたサイトで「アカウントの新規作成」を開く。
+2. `INITIAL_SETUP_CODE` と表示名を入力し、ブラウザのパスキー登録を完了する。
+3. 登録完了後に `npx wrangler secret delete INITIAL_SETUP_CODE` を実行する。
+4. ログイン後、「復旧設定」から復旧用メールアドレスを登録し、確認メールのリンクを開く。
+
+データベース側でも2人目の初期アカウント登録は拒否される。
+
+## 6. アカウント復旧の仕組み
+
+- ログイン後、**復旧設定** でメールアドレスを入力し、確認メールのリンクから確認すると復旧用アドレスとして有効になる。
+- 全パスキーを紛失した場合、**アカウント復旧** で復旧用メールアドレスを入力し、届いたコードで新しいパスキーを登録する。
+- コードは20分有効・単回利用。DB にはソルト付きハッシュのみ保存。
+- メール送信は1アドレスあたり1分に1通、1日5通まで。
+- 復旧完了時に既存の全セッションと旧パスキーを無効化する。
+- パスキー登録が中断された場合、コードは最大10分予約され、その後再試行できる。
+- 復旧はメールボックスの安全性に依存する（メールボックスを支配できる人が復旧コードを要求できる）。

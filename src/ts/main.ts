@@ -206,8 +206,8 @@ function setAuthMessage(message: string): void {
     liveAuthMessage.textContent = message;
 }
 
-function setAppMessage(_message: string): void {
-    appStatus.textContent = "";
+function setAppMessage(message: string): void {
+    appStatus.textContent = message;
 }
 
 function setBoardView(view: BoardView): void {
@@ -1062,10 +1062,13 @@ exportCsvButton.addEventListener("click", () => {
     ];
     const csv = `\uFEFF${records.map((record) => record.map(escapeCsvField).join(",")).join("\r\n")}\r\n`;
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const objectUrl = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    link.href = objectUrl;
     link.download = `media-kanban-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.append(link);
     link.click();
-    URL.revokeObjectURL(link.href);
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     setAppMessage(`${orderedCards.length}件をCSVにエクスポートしました。`);
 });
 
@@ -1109,6 +1112,7 @@ requestRecoveryCode.addEventListener("submit", async (event: SubmitEvent) => {
             body: JSON.stringify({ email }),
         });
         requestedRecoveryEmail = email.trim().toLowerCase();
+        accountRecoveryForm.hidden = false;
         navigateAuthPage("recovery-code");
         recoveryCodeStatus.textContent = result.message;
         accountRecoveryForm.querySelector<HTMLInputElement>('input[name="recoveryCode"]')?.focus();
@@ -1153,7 +1157,6 @@ accountRecoveryForm.addEventListener("submit", async (event: SubmitEvent) => {
         await loadBoard();
         requestedRecoveryEmail = "";
         requestRecoveryCode.reset();
-        accountRecoveryForm.hidden = true;
         setAppMessage("アカウントを復旧しました。");
     } catch (error) {
         recoveryCodeStatus.textContent = error instanceof Error
@@ -1169,8 +1172,11 @@ accountRecoveryForm.addEventListener("submit", async (event: SubmitEvent) => {
 openRecoveryDialogButton.addEventListener("click", async () => {
     recoveryStatusMessage.textContent = "復旧コードの状態を確認しています…";
     recoveryEmailStatusMessage.textContent = "";
-    verifyRecoveryEmailButton.hidden = true;
-    recoveryCodeModal.showModal();
+    manageRecoveryEmailForm.hidden = Boolean(pendingRecoveryEmailToken);
+    verifyRecoveryEmailButton.hidden = !pendingRecoveryEmailToken;
+    if (!recoveryCodeModal.open) {
+        recoveryCodeModal.showModal();
+    }
     try {
         const status = await requestJson<{
             email: string | null;
@@ -1253,6 +1259,14 @@ verifyRecoveryEmailButton.addEventListener("click", async () => {
 });
 
 dismissRecoveryDialogButton.addEventListener("click", () => recoveryCodeModal.close());
+recoveryCodeModal.addEventListener("close", () => {
+    if (pendingRecoveryEmailToken) {
+        pendingRecoveryEmailToken = null;
+        manageRecoveryEmailForm.hidden = false;
+        verifyRecoveryEmailButton.hidden = true;
+        recoveryStatusMessage.textContent = "";
+    }
+});
 dismissEmailConfirmedButton.addEventListener("click", () => emailConfirmedDialog.close());
 
 setupForm.addEventListener("submit", async (event: SubmitEvent) => {

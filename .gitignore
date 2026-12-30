@@ -50,3 +50,6 @@ coverage/
 .Trashes
 ehthumbs.db
 Thumbs.db
+
+# Legacy tsc output
+/src/js/

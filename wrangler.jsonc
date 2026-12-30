@@ -4,6 +4,9 @@
   "main": "./src/ts/worker.ts",
   "compatibility_date": "2026-10-11",
   "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
   "vars": {
     "RESEND_FROM_EMAIL": "Media Kanban <recovery@medikan.mofh.dev>"
   },
