@@ -22,6 +22,9 @@ npx wrangler secret put INITIAL_SETUP_CODE
 
 # Resend の送信専用 API キー（medikan.mofh.dev に制限）
 npx wrangler secret put RESEND_API_KEY
+
+# Google AI Studio の Gemini API キー（CSV インポートの列判定用）
+npx wrangler secret put GEMINI_API_KEY
 ```
 
 - `RESEND_FROM_EMAIL` は `wrangler.jsonc` の非 secret 変数 `Media Kanban <recovery@medikan.mofh.dev>`。
@@ -37,7 +40,11 @@ npx wrangler secret delete INITIAL_SETUP_CODE
 BETTER_AUTH_SECRET=replace-with-a-random-secret-at-least-32-characters
 INITIAL_SETUP_CODE=replace-with-a-separate-random-code
 RESEND_API_KEY=replace-with-your-resend-api-key
+GEMINI_API_KEY=replace-with-your-google-ai-studio-api-key
 ```
+
+- `GEMINI_API_KEY` が未設定でも CSV インポートは使える（列の自動判定は無効になり、手動対応付けのみ）。
+- 列判定時は CSV の列見出しと先頭5行のサンプル（各セル先頭120文字）が Google の Gemini Decisions API へ送信される。API キーは Worker のサーバー側だけで使い、クライアントへ返さない。
 
 ## 3. リリース前チェック
 
@@ -51,6 +58,7 @@ npm test
 手動でも次を確認する。
 
 - [ ] `npm run dev` でログイン、カード追加・編集・削除・移動、表ビュー、CSV エクスポートが動く
+- [ ] CSV インポートで「Geminiで列を判定」が動き、プレビュー修正・重複スキップ・インポートが動く（`GEMINI_API_KEY` 未設定時は手動対応付けにフォールバックする）
 - [ ] スマホ幅で列スワイプとカード状態セレクトが動く
 - [ ] 復旧用メールアドレスの確認メールが届き、リンクから確認できる
 - [ ] 復旧コードで新しいパスキーを登録し、再ログインできる

@@ -90,6 +90,8 @@ test("serves the app with security headers", async () => {
     const html = await response.text();
     assert.match(html, /<title>Media Kanban<\/title>/);
     assert.match(html, /id="card-editor-dialog"/);
+    assert.match(html, /id="csv-import-dialog"/);
+    assert.match(html, /id="open-import-csv"/);
 });
 
 test("serves static assets and JS bundle", async () => {
@@ -131,6 +133,25 @@ test("protects card endpoints", async () => {
         body: JSON.stringify({ title: "x", status: "yet", tags: ["マンガ"] }),
     });
     assert.equal(sameOrigin.status, 401);
+});
+
+test("protects CSV import endpoints", async () => {
+    for (const path of ["/api/cards/import", "/api/cards/import/analyze"]) {
+        const crossOrigin = await fetch(`${origin}${path}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: "https://attacker.invalid" },
+            body: "{}",
+        });
+        assert.equal(crossOrigin.status, 403, `${path} cross-origin`);
+
+        const sameOrigin = await fetch(`${origin}${path}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: origin },
+            body: "{}",
+        });
+        assert.equal(sameOrigin.status, 401, `${path} unauthenticated`);
+        assert.match(sameOrigin.headers.get("content-security-policy") ?? "", /default-src 'self'/);
+    }
 });
 
 test("registration requires the setup code", async () => {

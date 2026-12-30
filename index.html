@@ -78,9 +78,26 @@
             <button id="toggle-view" type="button" aria-label="表形式に切り替え" title="表形式に切り替え">表</button>
         </div>
         <button id="export-csv" type="button">CSVエクスポート</button>
+        <button id="open-import-csv" type="button">CSVインポート</button>
         <button id="manage-recovery-email" type="button">復旧設定</button>
         <button id="sign-out" type="button">ログアウト</button>
     </header>
+    <dialog id="csv-import-dialog" class="recovery-dialog csv-import-dialog" aria-labelledby="csv-import-heading">
+        <h2 id="csv-import-heading">CSVインポート</h2>
+        <p>ヘッダー付きCSVを選び、列を対応付けてください。最大1MB・100行・100列までです。「Geminiで列を判定」を押すと、列見出しと先頭5行のサンプル（各セル先頭120文字）がWorker経由でGoogleのGemini Decision 2 APIへ送信されます。</p>
+        <label>
+            CSVファイル
+            <input id="csv-file" type="file" accept=".csv,text/csv">
+        </label>
+        <div id="csv-column-mapping" class="csv-column-mapping" hidden></div>
+        <div class="csv-import-actions">
+            <button id="analyze-csv-columns" type="button" disabled>Geminiで列を判定</button>
+            <button id="submit-csv-import" type="button" disabled>確認した行をインポート</button>
+        </div>
+        <p id="csv-import-message" role="status" aria-live="polite">ファイルを選ぶと、列の対応付けとプレビューが表示されます。「Geminiで列を判定」で列を自動推定できます。</p>
+        <div id="csv-preview" class="csv-preview"></div>
+        <button id="close-csv-import" type="button">閉じる</button>
+    </dialog>
     <dialog id="recovery-dialog" class="recovery-dialog">
         <h2>アカウント復旧設定</h2>
         <p id="recovery-dialog-message" role="status" aria-live="polite"></p>

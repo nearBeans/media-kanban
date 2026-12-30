@@ -5,6 +5,7 @@
 - カードの追加・編集・削除、ドラッグ＆ドロップまたは状態セレクトによる移動
 - 表形式ビュー（状態・タイトル・メディアタイプでの絞り込み）
 - CSV エクスポート
+- CSV インポート（Gemini Decision 2 による列判定 + 手動修正・プレビュー、重複スキップ）
 - パスキー専用ログイン（メール＋パスワードなし）
 - 復旧用メールアドレス + ワンタイムコードによるアカウント復旧
 
@@ -17,6 +18,7 @@
 | データベース | Cloudflare D1 |
 | 認証 | better-auth + `@better-auth/passkey` |
 | メール送信 | Resend |
+| CSV 列判定 | Google AI Studio Gemini Decision 2（Decisions API） |
 | 実行環境 | Wrangler 4 / Node.js 26 |
 
 ## セットアップ
@@ -31,7 +33,10 @@ npm install
 BETTER_AUTH_SECRET=32文字以上のランダムな文字列
 INITIAL_SETUP_CODE=初回アカウント登録用のランダムなコード
 RESEND_API_KEY=Resend の送信専用 API キー
+GEMINI_API_KEY=Google AI Studio の Gemini API キー
 ```
+
+`GEMINI_API_KEY` が未設定でも CSV インポート自体は使える（Gemini による列の自動判定は無効になり、手動で列を対応付ける）。
 
 `RESEND_FROM_EMAIL` は `wrangler.jsonc` の `vars` で設定済み。
 
@@ -63,9 +68,9 @@ npm run dev
 
 ```
 index.html                 画面のマークアップ
-src/ts/main.ts             ボード UI・カード操作・認証/復旧フロー
+src/ts/main.ts             ボード UI・カード操作・CSV 入出力・認証/復旧フロー
 src/ts/auth-client.ts      better-auth クライアント
-src/ts/worker.ts           Worker API・認証・カード CRUD・復旧処理
+src/ts/worker.ts           Worker API・認証・カード CRUD・CSV インポート・Gemini 列判定・復旧処理
 src/css/style.css          スタイル
 public/                    そのまま配信する静的ファイル（_headers, favicon, robots.txt）
 migrations/                D1 マイグレーション
@@ -80,6 +85,7 @@ docs/cloudflare-setup.md   Cloudflare 本番セットアップ手順
 - すべての API レスポンスに `Cache-Control: no-store` とセキュリティヘッダーを付与。
 - 静的ファイルは `public/_headers` で CSP・HSTS・`X-Frame-Options: DENY` などを付与。
 - `robots.txt` と `meta robots` で検索エンジンへのインデックスを拒否。
+- CSV の列判定は Worker から Gemini Decisions API を呼び出す。`GEMINI_API_KEY` はサーバー側だけで使い、クライアントへ返さない。このとき CSV の列見出しと先頭5行のサンプル（各セル先頭120文字）が Google へ送信される。
 - 秘密情報は `.dev.vars` と Wrangler secrets のみに置き、リポジトリへコミットしない。
 
 ## 本番デプロイ
