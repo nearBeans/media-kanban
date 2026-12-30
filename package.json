@@ -1,15 +1,19 @@
 {
   "name": "media_kanban",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Personal media tracking kanban board.",
+  "private": true,
+  "main": "build/server.mjs",
+  "engines": {
+    "node": ">=26"
+  },
   "scripts": {
-    "build": "node node_modules/typescript/bin/tsc --project tsconfig.json && node node_modules/typescript/bin/tsc --project tsconfig.worker.json && node build.mjs",
-    "typecheck": "node node_modules/typescript/bin/tsc --project tsconfig.json && node node_modules/typescript/bin/tsc --project tsconfig.worker.json",
-    "db:migrate:local": "npx wrangler d1 migrations apply media-kanban-dev --local",
-    "db:migrate:remote": "npx wrangler d1 migrations apply media-kanban-dev --remote",
-    "dev": "npm run build && npx wrangler dev",
-    "deploy": "npm run build && npx wrangler deploy",
+    "build": "node node_modules/typescript/bin/tsc --project tsconfig.json && node node_modules/typescript/bin/tsc --project tsconfig.server.json && node build.mjs",
+    "typecheck": "node node_modules/typescript/bin/tsc --project tsconfig.json && node node_modules/typescript/bin/tsc --project tsconfig.server.json",
+    "db:migrate": "npm run build && node build/migrate.mjs",
+    "backup": "node scripts/backup.mjs",
+    "dev": "npm run build && node --env-file-if-exists=.env build/server.mjs",
+    "start": "node build/server.mjs",
     "test": "npm run build && node --test tests/*.test.mjs"
   },
   "keywords": [],
@@ -17,12 +21,13 @@
   "license": "ISC",
   "devDependencies": {
     "@types/node": "^26.6.5",
-    "typescript": "^7.0.2",
-    "wrangler": "^4.149.0"
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
   },
   "dependencies": {
     "@better-auth/passkey": "^1.7.7",
+    "@hono/node-server": "^2.2.0",
     "better-auth": "^1.7.7",
-    "esbuild": "^0.28.2"
+    "hono": "^5.0.7"
   }
 }

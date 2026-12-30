@@ -1,11 +1,14 @@
 # Dependencies
 node_modules/
-.wrangler/
-
-# Compilation outputs
 dist/
 build/
 *.tsbuildinfo
+data/
+backups/
+
+# Local tool output
+.playwright-mcp/
+.wrangler/
 
 # Environment variables
 .env

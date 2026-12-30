@@ -14,37 +14,34 @@
 | 役割 | 使用技術 |
 | --- | --- |
 | フロントエンド | TypeScript（ビルドは esbuild）、バニラ DOM |
-| ホスティング | Cloudflare Workers（Static Assets） |
-| データベース | Cloudflare D1 |
+| サーバー | Hono + `@hono/node-server` |
+| データベース | SQLite（Node組み込み `node:sqlite`、ファイルは1個） |
 | 認証 | better-auth + `@better-auth/passkey` |
 | メール送信 | Resend |
 | CSV 列判定 | Google AI Studio Gemini Decision 2（Decisions API） |
-| 実行環境 | Wrangler 4 / Node.js 26 |
+| 運用形態 | 自宅サーバー（Coolify / Docker / Cloudflare Tunnel → Traefik） |
+
+Cloudflare Workers と D1 は使わず、静的アセットと API は同じ Node コンテナが提供する。
 
 ## セットアップ
 
 ```powershell
 npm install
+Copy-Item .env.example .env
 ```
 
-`docs/cloudflare-setup.md` を参考に、プロジェクトルートへ `.dev.vars`（Git 管理外）を作成する。
+`.env` の値をリポジトリにコミットしない。テンプレに記載した項目は次のとおり。
 
-```dotenv
-BETTER_AUTH_SECRET=32文字以上のランダムな文字列
-INITIAL_SETUP_CODE=初回アカウント登録用のランダムなコード
-RESEND_API_KEY=Resend の送信専用 API キー
-GEMINI_API_KEY=Google AI Studio の Gemini API キー
-```
+- `APP_ORIGIN`: アプリの公開元オリジン。ローカルでは `http://localhost:8787`、本番は `https://medikan.mofh.dev`
+- `BETTER_AUTH_SECRET`: 32文字以上のランダムなシークレット
+- `INITIAL_SETUP_CODE`: 初回の1人目のみを登録可能にするためのコード
+- `RESEND_API_KEY`: 復旧メールを使う場合のみ
+- `GEMINI_API_KEY`: CSVの列自動判定を使う場合のみ
 
 `GEMINI_API_KEY` が未設定でも CSV インポート自体は使える（Gemini による列の自動判定は無効になり、手動で列を対応付ける）。
 
-`RESEND_FROM_EMAIL` は `wrangler.jsonc` の `vars` で設定済み。
-
 ```powershell
-# ローカル D1 にマイグレーションを適用
-npm run db:migrate:local
-
-# ビルドしてローカル起動 (http://localhost:8787)
+# ビルドし、マイグレーションを適用して起動（http://localhost:8787）
 npm run dev
 ```
 
@@ -56,38 +53,45 @@ npm run dev
 
 | コマンド | 内容 |
 | --- | --- |
-| `npm run build` | 型チェック + フロントエンドのバンドル + `dist/` 生成 |
-| `npm run typecheck` | フロントエンド / Worker の型チェックのみ |
-| `npm run dev` | ビルドして `wrangler dev` を起動 |
-| `npm test` | ビルド後、一時 D1 環境で Worker のスモークテストを実行 |
-| `npm run db:migrate:local` | ローカル D1 にマイグレーション適用 |
-| `npm run db:migrate:remote` | 本番 D1 にマイグレーション適用 |
-| `npm run deploy` | ビルドして `wrangler deploy` |
+| `npm run build` | フロントエンドとサーバーの型チェック後、`dist/` と `build/` を生成 |
+| `npm run typecheck` | 型チェックのみ |
+| `npm run dev` | ビルドして `.env` を読み込みながらローカル起動 |
+| `npm start` | ビルド済みの `build/server.mjs` を起動 |
+| `npm test` | ビルド後、一時 SQLite を使ったスモークテストを実行 |
+| `npm run db:migrate` | 明示的にマイグレーションだけ適用（起動時にも自動適用される） |
+| `npm run backup` | オンラインSQLiteバックアップを `BACKUP_DIR`（既定: `backups/`）へ作成 |
 
 ## ディレクトリ構成
 
 ```
-index.html                 画面のマークアップ
-src/ts/main.ts             ボード UI・カード操作・CSV 入出力・認証/復旧フロー
-src/ts/auth-client.ts      better-auth クライアント
-src/ts/worker.ts           Worker API・認証・カード CRUD・CSV インポート・Gemini 列判定・復旧処理
-src/css/style.css          スタイル
-public/                    そのまま配信する静的ファイル（_headers, favicon, robots.txt）
-migrations/                D1 マイグレーション
-tests/smoke.test.mjs       Worker スモークテスト
-docs/cloudflare-setup.md   Cloudflare 本番セットアップ手順
+index.html                    画面のマークアップ
+src/ts/main.ts                ボード UI・カード操作・CSV 入出力・認証/復旧フロー
+src/ts/auth-client.ts         better-auth クライアント
+src/ts/api.ts                 API・認証・カード CRUD・CSV インポート・Gemini 列判定・復旧処理
+src/ts/server.ts              Hono・静的配信・起動・マイグレーション実行
+src/ts/db.ts                  node:sqlite ラッパー・トランザクション・移行管理
+src/ts/migrate-cli.ts         マイグレーション単独CLI
+scripts/backup.mjs            SQLiteのオンラインバックアップヘルパー
+src/css/style.css             スタイル
+public/                       そのまま配信する静的ファイル（favicon / robots）
+migrations/                   マイグレーションSQLと schema_migrations の追跡
+tests/smoke.test.mjs          Nodeサーバーを起動するスモークテスト
+docs/coolify-setup.md         自宅サーバーでの本番運用・デプロイ手順
+Dockerfile                    Coolifyで使う軽量イメージビルド
 ```
 
 ## セキュリティ・公開設定
 
 - パスキー専用認証（メール/パスワードは無効）。2人目以降のサインアップは DB で拒否。
 - 認証 API 以外の書き込み系 API は同一オリジンの `Origin` のみ許可。
-- すべての API レスポンスに `Cache-Control: no-store` とセキュリティヘッダーを付与。
-- 静的ファイルは `public/_headers` で CSP・HSTS・`X-Frame-Options: DENY` などを付与。
+- すべての API と状態の変わる応答に `Cache-Control: no-store` とセキュリティヘッダーを付与。
+- 静的ファイルにも同じセキュリティヘッダーを付ける（faviconのみ短いキャッシュ）。
 - `robots.txt` と `meta robots` で検索エンジンへのインデックスを拒否。
-- CSV の列判定は Worker から Gemini Decisions API を呼び出す。`GEMINI_API_KEY` はサーバー側だけで使い、クライアントへ返さない。このとき CSV の列見出しと先頭5行のサンプル（各セル先頭120文字）が Google へ送信される。
-- 秘密情報は `.dev.vars` と Wrangler secrets のみに置き、リポジトリへコミットしない。
+- CSV の列判定はサーバー側から Gemini Decisions API を呼び出す。`GEMINI_API_KEY` はサーバー側だけで使い、クライアントへ返さない。このとき CSV の列見出しと先頭5行のサンプル（各セル先頭120文字）が Google へ送信される。
+- 秘密情報は `.env` または Coolify の環境変数のみに置き、リポジトリへコミットしない。
 
 ## 本番デプロイ
 
-手順とリリース前チェックリストは [docs/cloudflare-setup.md](docs/cloudflare-setup.md) を参照。
+自宅サーバーの Coolify に Docker アプリとして登録し、`/data` を永続化して `medikan.mofh.dev` に公開する。
+
+手順・環境変数・バックアップ・リリース前チェックリストは [docs/coolify-setup.md](docs/coolify-setup.md) を参照。

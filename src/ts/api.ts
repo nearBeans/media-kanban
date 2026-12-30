@@ -1,9 +1,10 @@
 import { betterAuth } from "better-auth";
 import { passkey } from "@better-auth/passkey";
+import type { AppDatabase } from "./db";
 
-interface Env {
-    DB: D1Database;
-    ASSETS: { fetch(request: Request): Promise<Response> };
+export interface Env {
+    DB: AppDatabase;
+    APP_ORIGIN: string;
     BETTER_AUTH_SECRET?: string;
     INITIAL_SETUP_CODE?: string;
     RESEND_API_KEY?: string;
@@ -82,7 +83,10 @@ const securityHeaders: Record<string, string> = {
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
 };
 
-function withHeaders(response: Response, options: { noStore?: boolean } = {}): Response {
+export function withHeaders(
+    response: Response,
+    options: { noStore?: boolean; cacheControl?: string } = {},
+): Response {
     const apply = (headers: Headers): void => {
         for (const [name, value] of Object.entries(securityHeaders)) {
             if (!headers.has(name)) {
@@ -91,6 +95,8 @@ function withHeaders(response: Response, options: { noStore?: boolean } = {}): R
         }
         if (options.noStore) {
             headers.set("Cache-Control", "no-store");
+        } else if (options.cacheControl && !headers.has("Cache-Control")) {
+            headers.set("Cache-Control", options.cacheControl);
         }
     };
     try {
@@ -127,7 +133,10 @@ async function readLimitedJson(request: Request, limit: number): Promise<unknown
     }
 }
 
-function createAuth(env: Env, origin: string) {
+const authCache = new WeakMap<Env, ReturnType<typeof createAuthInstance>>();
+
+function createAuthInstance(env: Env) {
+    const origin = env.APP_ORIGIN;
     if (!env.BETTER_AUTH_SECRET || env.BETTER_AUTH_SECRET.length < 32) {
         throw new Error("BETTER_AUTH_SECRET must be configured with at least 32 characters.");
     }
@@ -137,7 +146,7 @@ function createAuth(env: Env, origin: string) {
         baseURL: origin,
         trustedOrigins: [origin],
         secret: env.BETTER_AUTH_SECRET,
-        database: env.DB,
+        database: env.DB.raw,
         emailAndPassword: { enabled: false },
         plugins: [
             passkey({
@@ -213,6 +222,16 @@ function createAuth(env: Env, origin: string) {
             }),
         ],
     });
+}
+
+function createAuth(env: Env) {
+    const cached = authCache.get(env);
+    if (cached) {
+        return cached;
+    }
+    const auth = createAuthInstance(env);
+    authCache.set(env, auth);
+    return auth;
 }
 
 function parseRegistrationContext(value: unknown): { code: string; name: string } | Response {
@@ -703,7 +722,7 @@ async function getSessionUser(
     request: Request,
     env: Env,
 ): Promise<{ id: string; name: string } | Response> {
-    const auth = createAuth(env, new URL(request.url).origin);
+    const auth = createAuth(env);
     const session = await auth.api.getSession({ headers: request.headers });
     if (!session) {
         return json({ error: "Authentication required." }, 401);
@@ -1200,7 +1219,7 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
         return json({ initialRegistrationAvailable: !state && Boolean(env.INITIAL_SETUP_CODE) });
     }
 
-    if (request.method !== "GET" && request.headers.get("origin") !== url.origin) {
+    if (request.method !== "GET" && request.headers.get("origin") !== env.APP_ORIGIN) {
         return json({ error: "Requests must come from this application's origin." }, 403);
     }
 
@@ -1229,7 +1248,7 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
         if (request.method === "GET") {
             return getRecoveryEmailStatus(env, user.id);
         }
-        return requestRecoveryEmailVerification(request, env, user.id, url.origin);
+        return requestRecoveryEmailVerification(request, env, user.id, env.APP_ORIGIN);
     }
 
     if (url.pathname === "/api/cards" && (request.method === "GET" || request.method === "POST")) {
@@ -1285,21 +1304,19 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
     return json({ error: "Not found." }, 404);
 }
 
-export default {
-    async fetch(request: Request, env: Env): Promise<Response> {
-        const url = new URL(request.url);
-        try {
-            if (url.pathname.startsWith("/api/auth/")) {
-                const auth = createAuth(env, url.origin);
-                return withHeaders(await auth.handler(request), { noStore: true });
-            }
-            if (url.pathname.startsWith("/api/")) {
-                return await handleApi(request, env);
-            }
-            return withHeaders(await env.ASSETS.fetch(request));
-        } catch (error) {
-            console.error("Media Kanban request failed.", error);
-            return json({ error: "処理を完了できませんでした。時間をおいて再度お試しください。" }, 500);
+export async function handleRequest(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    try {
+        if (url.pathname.startsWith("/api/auth/")) {
+            const auth = createAuth(env);
+            return withHeaders(await auth.handler(request), { noStore: true });
         }
-    },
-};
+        if (url.pathname.startsWith("/api/")) {
+            return await handleApi(request, env);
+        }
+        return json({ error: "Not found." }, 404);
+    } catch (error) {
+        console.error("Media Kanban request failed.", error);
+        return json({ error: "処理を完了できませんでした。時間をおいて再度お試しください。" }, 500);
+    }
+}

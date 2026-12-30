@@ -2,14 +2,18 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 
 const port = 8799;
 const origin = `http://127.0.0.1:${port}`;
-const wrangler = join("node_modules", "wrangler", "bin", "wrangler.js");
-const persistDir = mkdtempSync(join(tmpdir(), "media-kanban-smoke-"));
+const projectRoot = resolve(import.meta.dirname, "..");
+const serverScript = join(projectRoot, "build", "server.mjs");
+const tempDir = mkdtempSync(join(tmpdir(), "media-kanban-smoke-"));
+const databasePath = join(tempDir, "media-kanban.sqlite");
 let server;
+let serverExitCode = null;
+let serverStderr = "";
 
 function stopServer() {
     if (!server) {
@@ -26,7 +30,7 @@ function stopServer() {
 async function waitForServer() {
     const deadline = Date.now() + 30_000;
     let lastError;
-    while (Date.now() < deadline) {
+    while (Date.now() < deadline && serverExitCode === null) {
         try {
             const response = await fetch(`${origin}/api/setup-status`);
             if (response.ok) {
@@ -36,44 +40,46 @@ async function waitForServer() {
         } catch (error) {
             lastError = error;
         }
-        await new Promise((resolve) => setTimeout(resolve, 250));
+        await new Promise((resolvePromise) => setTimeout(resolvePromise, 150));
     }
-    throw lastError ?? new Error("The local Worker did not start in time.");
+    if (serverExitCode !== null) {
+        throw new Error(`The local server exited with code ${serverExitCode}.\n${serverStderr}`);
+    }
+    throw lastError ?? new Error("The local server did not start in time.");
 }
 
 before(async () => {
-    const migrate = spawnSync(
-        process.execPath,
-        [wrangler, "d1", "migrations", "apply", "media-kanban-dev", "--local", "--persist-to", persistDir],
-        { encoding: "utf8", env: { ...process.env, WRANGLER_SEND_METRICS: "false" } },
-    );
-    assert.equal(migrate.status, 0, migrate.stderr || migrate.stdout);
-
-    server = spawn(
-        process.execPath,
-        [
-            wrangler,
-            "dev",
-            "--local",
-            "--ip", "127.0.0.1",
-            "--port", String(port),
-            "--persist-to", persistDir,
-            "--var", "BETTER_AUTH_SECRET:smoke-test-secret-that-is-longer-than-32-characters",
-            "--var", "INITIAL_SETUP_CODE:smoke-test-setup-code",
-            "--var", "RESEND_FROM_EMAIL:Media Kanban <recovery@example.invalid>",
-        ],
-        {
-            env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
-            stdio: ["ignore", "pipe", "pipe"],
+    server = spawn(process.execPath, [serverScript], {
+        cwd: projectRoot,
+        env: {
+            ...process.env,
+            NODE_ENV: "test",
+            PORT: String(port),
+            HOST: "127.0.0.1",
+            APP_ORIGIN: origin,
+            DATABASE_PATH: databasePath,
+            BETTER_AUTH_SECRET: "smoke-test-secret-that-is-longer-than-32-characters",
+            INITIAL_SETUP_CODE: "smoke-test-setup-code",
+            RESEND_FROM_EMAIL: "Media Kanban <recovery@example.invalid>",
+            GEMINI_API_KEY: "",
         },
-    );
+        stdio: ["ignore", "pipe", "pipe"],
+    });
+    server.stderr?.setEncoding("utf8");
+    server.stderr?.on("data", (chunk) => {
+        serverStderr += chunk;
+    });
+    server.stdout?.setEncoding("utf8");
+    server.on("exit", (code) => {
+        serverExitCode = code;
+    });
     await waitForServer();
 });
 
 after(() => {
     stopServer();
     try {
-        rmSync(persistDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     } catch {
         // Temporary directory cleanup is best-effort on Windows.
     }
@@ -87,6 +93,7 @@ test("serves the app with security headers", async () => {
     assert.equal(response.headers.get("x-frame-options"), "DENY");
     assert.match(response.headers.get("content-security-policy") ?? "", /default-src 'self'/);
     assert.match(response.headers.get("strict-transport-security") ?? "", /max-age=31536000/);
+    assert.equal(response.headers.get("cache-control"), "no-cache");
     const html = await response.text();
     assert.match(html, /<title>Media Kanban<\/title>/);
     assert.match(html, /id="card-editor-dialog"/);
@@ -99,6 +106,15 @@ test("serves static assets and JS bundle", async () => {
         const response = await fetch(`${origin}${path}`);
         assert.equal(response.status, 200, path);
     }
+    const favicon = await fetch(`${origin}/favicon.svg`);
+    assert.match(favicon.headers.get("cache-control") ?? "", /max-age=86400/);
+});
+
+test("reports health without exposing secrets", async () => {
+    const response = await fetch(`${origin}/healthz`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), { ok: true });
 });
 
 test("reports first-run setup availability", async () => {

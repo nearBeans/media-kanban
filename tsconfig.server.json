@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": [
+    "src/ts/server.ts",
+    "src/ts/api.ts",
+    "src/ts/db.ts",
+    "src/ts/migrate-cli.ts"
+  ]
+}
