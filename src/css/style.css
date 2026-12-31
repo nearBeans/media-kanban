@@ -132,6 +132,27 @@ textarea {
     letter-spacing: -0.06em;
 }
 
+.auth-panel h1.auth-brand {
+    --auth-brand-mark-width: .86em;
+
+    display: flex;
+    align-items: center;
+    gap: clamp(8px, .2em, 14px);
+    color: var(--text-100);
+    letter-spacing: -0.03em;
+}
+
+.auth-panel h1.auth-brand span {
+    min-width: 0;
+    white-space: nowrap;
+}
+
+.auth-panel h1.auth-brand .brand-mark {
+    width: var(--auth-brand-mark-width);
+    height: calc(var(--auth-brand-mark-width) * 22 / 24);
+    color: #e3db66;
+}
+
 .auth-panel p {
     min-height: 1.5em;
     margin-bottom: 12px;
@@ -142,9 +163,7 @@ textarea {
 .auth-panel form {
     display: grid;
     gap: 12px;
-    margin-top: 26px;
-    padding-top: 18px;
-    border-top: 1px solid var(--line);
+    margin-top: 22px;
 }
 
 .auth-panel form p {
@@ -1812,17 +1831,17 @@ h1 {
         border-radius: 12px;
     }
 
-    .app-brand {
+    .account-bar .app-brand {
         gap: 5px;
         font-size: 0.92rem;
     }
 
-    .brand-mark {
+    .account-bar .brand-mark {
         width: 20px;
         height: 18px;
     }
 
-    .app-brand span {
+    .account-bar .app-brand span {
         max-width: calc(100vw - 102px);
     }
 

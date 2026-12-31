@@ -110,6 +110,8 @@ test("serves the app with security headers", async () => {
     assert.match(html, /id="toggle-table-filters"/);
     assert.match(html, /id="column-nav"/);
     assert.match(html, /Medikan<\/span>/);
+    assert.equal((html.match(/<h1 class="auth-brand">/g) ?? []).length, 4);
+    assert.doesNotMatch(html, /<h1>(?:アカウント(?:復旧|の新規作成)|Media Kanban)<\/h1>/);
     assert.match(html, /id="account-icon-dialog"/);
     assert.match(html, /id="manage-account-icon"/);
     assert.match(html, /id="delete-account"/);
