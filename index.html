@@ -45,14 +45,10 @@
     <main id="signup-panel" class="auth-panel" hidden>
         <h1>アカウントの新規作成</h1>
         <p id="signup-message" role="status" aria-live="polite"></p>
-        <form id="initial-registration" hidden>
+        <form id="initial-registration">
             <label>
                 表示名
                 <input name="name" type="text" maxlength="60" autocomplete="nickname" required>
-            </label>
-            <label>
-                登録用コード
-                <input name="inviteCode" type="password" autocomplete="off" required>
             </label>
             <button type="submit">パスキーを登録して開始</button>
         </form>

@@ -6,7 +6,6 @@ export interface Env {
     DB: AppDatabase;
     APP_ORIGIN: string;
     BETTER_AUTH_SECRET?: string;
-    INITIAL_SETUP_CODE?: string;
     RESEND_API_KEY?: string;
     RESEND_FROM_EMAIL?: string;
     GEMINI_API_KEY?: string;
@@ -221,18 +220,17 @@ function createAuth(env: Env) {
     return auth;
 }
 
-function parseRegistrationContext(value: unknown): { code: string; name: string } | Response {
-    if (typeof value !== "object" || value === null ||
-        !("code" in value) || typeof value.code !== "string" ||
-        !("name" in value) || typeof value.name !== "string") {
-        return json({ error: "A registration code and display name are required." }, 400);
+function parseRegistrationRequest(value: unknown): { name: string } | Response {
+    if (typeof value !== "object" || value === null || !("name" in value) ||
+        typeof value.name !== "string") {
+        return json({ error: "A display name is required." }, 400);
     }
 
     const name = value.name.trim();
-    if (!name || name.length > 60 || value.code.length > 256) {
-        return json({ error: "The display name or registration code is invalid." }, 400);
+    if (!name || name.length > 60) {
+        return json({ error: "The display name is invalid." }, 400);
     }
-    return { code: value.code, name };
+    return { name };
 }
 
 async function hashRegistrationToken(token: string): Promise<string> {
@@ -667,18 +665,10 @@ function constantTimeEquals(candidate: string, expected: string): boolean {
 }
 
 async function createRegistrationToken(request: Request, env: Env): Promise<Response> {
-    const expectedCode = env.INITIAL_SETUP_CODE;
-    if (!expectedCode) {
-        return json({ error: "Account registration is disabled." }, 403);
-    }
-
     const body: unknown = await request.json().catch(() => null);
-    const registration = parseRegistrationContext(body);
+    const registration = parseRegistrationRequest(body);
     if (registration instanceof Response) {
         return registration;
-    }
-    if (!constantTimeEquals(registration.code, expectedCode)) {
-        return json({ error: "The registration code is invalid." }, 403);
     }
 
     await env.DB.prepare(
@@ -1192,10 +1182,6 @@ async function importCards(request: Request, env: Env, userId: string): Promise<
 
 async function handleApi(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === "/api/setup-status" && request.method === "GET") {
-        return json({ registrationAvailable: Boolean(env.INITIAL_SETUP_CODE) });
-    }
-
     if (request.method !== "GET" && request.headers.get("origin") !== env.APP_ORIGIN) {
         return json({ error: "Requests must come from this application's origin." }, 403);
     }

@@ -63,7 +63,6 @@ const runtimeEnv: Env = {
     DB: db,
     APP_ORIGIN: origin,
     ...(process.env.BETTER_AUTH_SECRET ? { BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET } : {}),
-    ...(process.env.INITIAL_SETUP_CODE ? { INITIAL_SETUP_CODE: process.env.INITIAL_SETUP_CODE } : {}),
     ...(process.env.RESEND_API_KEY ? { RESEND_API_KEY: process.env.RESEND_API_KEY } : {}),
     ...(process.env.GEMINI_API_KEY ? { GEMINI_API_KEY: process.env.GEMINI_API_KEY } : {}),
     RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL ?? "Media Kanban <recovery@medikan.mofh.dev>",

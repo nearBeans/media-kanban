@@ -32,7 +32,7 @@ async function waitForServer() {
     let lastError;
     while (Date.now() < deadline && serverExitCode === null) {
         try {
-            const response = await fetch(`${origin}/api/setup-status`);
+            const response = await fetch(`${origin}/healthz`);
             if (response.ok) {
                 return;
             }
@@ -59,7 +59,6 @@ before(async () => {
             APP_ORIGIN: origin,
             DATABASE_PATH: databasePath,
             BETTER_AUTH_SECRET: "smoke-test-secret-that-is-longer-than-32-characters",
-            INITIAL_SETUP_CODE: "smoke-test-setup-code",
             RESEND_FROM_EMAIL: "Media Kanban <recovery@example.invalid>",
             GEMINI_API_KEY: "",
         },
@@ -99,6 +98,8 @@ test("serves the app with security headers", async () => {
     assert.match(html, /id="card-editor-dialog"/);
     assert.match(html, /id="csv-import-dialog"/);
     assert.match(html, /id="open-import-csv"/);
+    assert.match(html, /id="initial-registration"/);
+    assert.doesNotMatch(html, /name="inviteCode"/);
 });
 
 test("serves static assets and JS bundle", async () => {
@@ -115,13 +116,6 @@ test("reports health without exposing secrets", async () => {
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.deepEqual(await response.json(), { ok: true });
-});
-
-test("reports whether registration is available", async () => {
-    const response = await fetch(`${origin}/api/setup-status`);
-    assert.equal(response.status, 200);
-    assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.deepEqual(await response.json(), { registrationAvailable: true });
 });
 
 test("protects card endpoints", async () => {
@@ -170,25 +164,25 @@ test("protects CSV import endpoints", async () => {
     }
 });
 
-test("registration accepts repeated use of the setup code", async () => {
-    const wrongCode = await fetch(`${origin}/api/registration/context`, {
+test("registration is open without a code", async () => {
+    const missingName = await fetch(`${origin}/api/registration/context`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Origin: origin },
-        body: JSON.stringify({ code: "wrong-code", name: "Tester" }),
+        body: JSON.stringify({}),
     });
-    assert.equal(wrongCode.status, 403);
+    assert.equal(missingName.status, 400);
 
-    const invalidBody = await fetch(`${origin}/api/registration/context`, {
+    const missingOrigin = await fetch(`${origin}/api/registration/context`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Origin: origin },
-        body: JSON.stringify({ code: "smoke-test-setup-code" }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "No origin tester" }),
     });
-    assert.equal(invalidBody.status, 400);
+    assert.equal(missingOrigin.status, 403);
 
     const first = await fetch(`${origin}/api/registration/context`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Origin: origin },
-        body: JSON.stringify({ code: "smoke-test-setup-code", name: "First Tester" }),
+        body: JSON.stringify({ name: "First Tester" }),
     });
     assert.equal(first.status, 200);
     const firstBody = await first.json();
@@ -197,7 +191,7 @@ test("registration accepts repeated use of the setup code", async () => {
     const second = await fetch(`${origin}/api/registration/context`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Origin: origin },
-        body: JSON.stringify({ code: "smoke-test-setup-code", name: "Second Tester" }),
+        body: JSON.stringify({ name: "Second Tester" }),
     });
     assert.equal(second.status, 200);
     const secondBody = await second.json();
@@ -206,89 +200,10 @@ test("registration accepts repeated use of the setup code", async () => {
 });
 
 test("unknown API routes return JSON 404", async () => {
-    const response = await fetch(`${origin}/api/does-not-exist`);
-    assert.equal(response.status, 404);
-    assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.deepEqual(await response.json(), { error: "Not found." });
-});
-
-test("disables registration when no code is configured", async () => {
-    const disabledPort = 8798;
-    const disabledOrigin = `http://127.0.0.1:${disabledPort}`;
-    const tempDir = mkdtempSync(join(tmpdir(), "media-kanban-no-registration-"));
-    let disabledServer;
-    let disabledExitCode = null;
-    let disabledStderr = "";
-
-    try {
-        disabledServer = spawn(process.execPath, [serverScript], {
-            cwd: projectRoot,
-            env: {
-                ...process.env,
-                NODE_ENV: "test",
-                PORT: String(disabledPort),
-                HOST: "127.0.0.1",
-                APP_ORIGIN: disabledOrigin,
-                DATABASE_PATH: join(tempDir, "media-kanban.sqlite"),
-                BETTER_AUTH_SECRET: "disabled-registration-secret-that-is-longer-than-32-characters",
-                RESEND_FROM_EMAIL: "Media Kanban <recovery@example.invalid>",
-                GEMINI_API_KEY: "",
-            },
-            stdio: ["ignore", "pipe", "pipe"],
-        });
-
-        disabledServer.stderr?.setEncoding("utf8");
-        disabledServer.stderr?.on("data", (chunk) => {
-            disabledStderr += chunk;
-        });
-        disabledServer.stdout?.setEncoding("utf8");
-        disabledServer.on("exit", (code) => {
-            disabledExitCode = code;
-        });
-
-        const deadline = Date.now() + 30_000;
-        let lastError;
-        while (Date.now() < deadline && disabledExitCode === null) {
-            try {
-                const health = await fetch(`${disabledOrigin}/healthz`);
-                if (health.ok) {
-                    break;
-                }
-                lastError = new Error(`Server responded with ${health.status}.`);
-            } catch (error) {
-                lastError = error;
-            }
-            await new Promise((resolvePromise) => setTimeout(resolvePromise, 150));
-        }
-
-        if (disabledExitCode !== null) {
-            throw new Error(`The local server exited with code ${disabledExitCode}.\n${disabledStderr}`);
-        }
-        const status = await fetch(`${disabledOrigin}/api/setup-status`);
-        assert.equal(status.status, 200);
-        assert.deepEqual(await status.json(), { registrationAvailable: false });
-
-        const context = await fetch(`${disabledOrigin}/api/registration/context`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Origin: disabledOrigin },
-            body: JSON.stringify({ code: "anything", name: "Tester" }),
-        });
-        assert.equal(context.status, 403);
-        const body = await context.json();
-        assert.match(String(body.error ?? ""), /disabled/i);
-    } finally {
-        if (disabledServer) {
-            if (process.platform === "win32") {
-                spawnSync("taskkill", ["/pid", String(disabledServer.pid), "/t", "/f"], { stdio: "ignore" });
-            } else {
-                disabledServer.kill("SIGTERM");
-            }
-        }
-
-        try {
-            rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-        } catch {
-            // Temporary directory cleanup is best-effort on Windows.
-        }
+    for (const path of ["/api/does-not-exist", "/api/setup-status"]) {
+        const response = await fetch(`${origin}${path}`);
+        assert.equal(response.status, 404, path);
+        assert.equal(response.headers.get("cache-control"), "no-store");
+        assert.deepEqual(await response.json(), { error: "Not found." });
     }
 });

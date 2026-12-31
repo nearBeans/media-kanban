@@ -934,16 +934,8 @@ async function checkAuthentication(): Promise<void> {
         await loadBoard();
     } catch (error) {
         if (error instanceof Error && error.message === "Authentication required.") {
-            try {
-                const registrationStatus = await requestJson<{ registrationAvailable: boolean }>("/api/setup-status");
-                setupForm.hidden = !registrationStatus.registrationAvailable;
-                newAccountMessage.textContent = registrationStatus.registrationAvailable
-                    ? ""
-                    : "新しいアカウントの登録は現在受け付けていません。";
-                showSignIn();
-            } catch (setupError) {
-                showSignIn(setupError instanceof Error ? setupError.message : "アプリの初期化を確認できません。");
-            }
+            newAccountMessage.textContent = "";
+            showSignIn();
             return;
         }
         showSignIn(error instanceof Error ? error.message : "ボードを読み込めませんでした。");
@@ -1877,9 +1869,8 @@ dismissEmailConfirmedButton.addEventListener("click", () => emailConfirmedDialog
 setupForm.addEventListener("submit", async (event: SubmitEvent) => {
     event.preventDefault();
     const name = new FormData(setupForm).get("name");
-    const code = new FormData(setupForm).get("inviteCode");
-    if (typeof name !== "string" || typeof code !== "string") {
-        newAccountMessage.textContent = "表示名と登録用コードを入力してください。";
+    if (typeof name !== "string") {
+        newAccountMessage.textContent = "表示名を入力してください。";
         return;
     }
 
@@ -1891,7 +1882,7 @@ setupForm.addEventListener("submit", async (event: SubmitEvent) => {
     try {
         const registration = await requestJson<{ context: string }>("/api/registration/context", {
             method: "POST",
-            body: JSON.stringify({ code, name }),
+            body: JSON.stringify({ name }),
         });
         const result = await authClient.passkey.addPasskey({
             name: `${name.trim()} のパスキー`,
