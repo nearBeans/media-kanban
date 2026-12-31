@@ -80,6 +80,10 @@ body.is-authenticated {
         calc(12px + env(safe-area-inset-bottom));
 }
 
+body:not(.is-authenticated) {
+    justify-content: center;
+}
+
 body::before {
     content: "";
     position: fixed;
@@ -111,8 +115,8 @@ textarea {
 
 .auth-panel {
     grid-column: 1 / -1;
-    width: min(100%, 480px);
-    margin: 18px auto 0;
+    width: min(100%, 520px);
+    margin: 0 auto;
     padding: clamp(22px, 3vw, 28px);
     border-radius: 18px;
     background: #636255;
