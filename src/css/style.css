@@ -420,9 +420,43 @@ textarea {
     line-height: 1.5;
 }
 
-.recovery-dialog #close-recovery-dialog {
-    display: block;
-    margin: 8px 0 0 auto;
+.recovery-dialog-status,
+.recovery-dialog-note {
+    color: var(--text-200);
+}
+
+.recovery-email-card {
+    display: grid;
+    gap: 4px;
+    margin-bottom: 14px;
+    padding: 12px 14px;
+    border: 1px solid rgba(243, 239, 229, 0.18);
+    border-radius: 14px;
+    background: rgba(31, 31, 26, 0.45);
+}
+
+.recovery-email-label {
+    font-size: 0.82rem;
+    color: var(--text-200);
+}
+
+.recovery-email-value {
+    overflow-wrap: anywhere;
+    font-weight: 600;
+    color: var(--text-100);
+}
+
+.recovery-dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.recovery-dialog-actions button {
+    margin-bottom: 0;
 }
 
 .csv-import-dialog {

@@ -17,16 +17,30 @@ let server;
 let serverExitCode = null;
 let serverStderr = "";
 
+function stopChildProcess(child) {
+    if (!child) {
+        return;
+    }
+    try {
+        child.kill("SIGKILL");
+    } catch {
+        // The process may already be stopped.
+    }
+    if (process.platform === "win32" && child.pid) {
+        spawnSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
+    }
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+    child.unref();
+}
+
 function stopServer() {
     if (!server) {
         return;
     }
-    if (process.platform === "win32") {
-        spawnSync("taskkill", ["/pid", String(server.pid), "/t", "/f"], { stdio: "ignore" });
-    } else {
-        server.kill("SIGTERM");
-    }
+    const current = server;
     server = undefined;
+    stopChildProcess(current);
 }
 
 async function waitForServer() {
@@ -411,12 +425,9 @@ test("read-only tokens return cards without account data", async () => {
         if (!isolatedServer) {
             return;
         }
-        if (process.platform === "win32") {
-            spawnSync("taskkill", ["/pid", String(isolatedServer.pid), "/t", "/f"], { stdio: "ignore" });
-        } else {
-            isolatedServer.kill("SIGTERM");
-        }
+        const current = isolatedServer;
         isolatedServer = undefined;
+        stopChildProcess(current);
     };
 
     const waitForIsolatedServer = async () => {

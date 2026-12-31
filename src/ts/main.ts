@@ -86,11 +86,7 @@ const cancelDeleteCardButton = document.querySelector<HTMLButtonElement>("#cance
 const closeCardEditorButton = document.querySelector<HTMLButtonElement>("#close-card-editor");
 const manageRecoveryEmailButton = document.querySelector<HTMLButtonElement>("#manage-recovery-email");
 const recoveryDialog = document.querySelector<HTMLDialogElement>("#recovery-dialog");
-const recoveryDialogMessage = document.querySelector<HTMLElement>("#recovery-dialog-message");
-const recoveryEmailStatus = document.querySelector<HTMLElement>("#recovery-email-status");
-const recoveryEmailForm = document.querySelector<HTMLFormElement>("#recovery-email-form");
-const confirmRecoveryEmailButton = document.querySelector<HTMLButtonElement>("#confirm-recovery-email");
-const closeRecoveryDialogButton = document.querySelector<HTMLButtonElement>("#close-recovery-dialog");
+const recoveryDialogBody = requiredElement<HTMLElement>("#recovery-dialog-body");
 const recoveryEmailConfirmedDialog = document.querySelector<HTMLDialogElement>("#recovery-email-confirmed-dialog");
 const recoveryEmailConfirmedMessage = document.querySelector<HTMLElement>("#recovery-email-confirmed-message");
 const closeRecoveryEmailConfirmedButton = document.querySelector<HTMLButtonElement>("#close-recovery-email-confirmed");
@@ -227,9 +223,8 @@ if (!board || !authPanel || !authMessage || !recoveryRequestPanel || !recoveryRe
     !cardEditorTitle || !cardEditorStatus || !cardEditorTags || !cardEditorMessage ||
     !deleteCardButton || !cardDeleteConfirmation || !cardDeleteTitle ||
     !confirmDeleteCardButton || !cancelDeleteCardButton || !closeCardEditorButton ||
-    !recoveryDialogMessage || !recoveryEmailStatus || !recoveryEmailForm ||
-    !confirmRecoveryEmailButton || !closeRecoveryDialogButton || !recoveryEmailConfirmedDialog ||
-    !recoveryEmailConfirmedMessage || !closeRecoveryEmailConfirmedButton || !appToast || !columnNav ||
+    !appToast || !columnNav || !recoveryEmailConfirmedDialog ||
+    !recoveryEmailConfirmedMessage || !closeRecoveryEmailConfirmedButton ||
     !accountIconDialog || !accountIconFileInput || !accountIconMessage || !accountIconPreview ||
     !saveAccountIconButton || !removeAccountIconButton || !manageAccountIconButton || !closeAccountIconDialogButton ||
     !exportCsvButton || !openCsvImportButton || !csvImportDialog || !csvFileInput ||
@@ -285,11 +280,6 @@ const cancelDeleteButton = cancelDeleteCardButton;
 const dismissCardEditorButton = closeCardEditorButton;
 const openRecoveryDialogButton = manageRecoveryEmailButton;
 const recoveryCodeModal = recoveryDialog;
-const recoveryStatusMessage = recoveryDialogMessage;
-const recoveryEmailStatusMessage = recoveryEmailStatus;
-const manageRecoveryEmailForm = recoveryEmailForm;
-const verifyRecoveryEmailButton = confirmRecoveryEmailButton;
-const dismissRecoveryDialogButton = closeRecoveryDialogButton;
 const emailConfirmedDialog = recoveryEmailConfirmedDialog;
 const emailConfirmedMessage = recoveryEmailConfirmedMessage;
 const dismissEmailConfirmedButton = closeRecoveryEmailConfirmedButton;
@@ -2484,105 +2474,342 @@ accountRecoveryForm.addEventListener("submit", async (event: SubmitEvent) => {
     }
 });
 
-openRecoveryDialogButton.addEventListener("click", async () => {
-    recoveryStatusMessage.textContent = "復旧コードの状態を確認しています…";
-    recoveryEmailStatusMessage.textContent = "";
-    manageRecoveryEmailForm.hidden = Boolean(pendingRecoveryEmailToken);
-    verifyRecoveryEmailButton.hidden = !pendingRecoveryEmailToken;
-    if (!recoveryCodeModal.open) {
-        recoveryCodeModal.showModal();
-    }
-    try {
-        const status = await requestJson<{
-            email: string | null;
-            pendingEmail: string | null;
-            verified: boolean;
-        }>("/api/recovery-email");
-        const emailInput = manageRecoveryEmailForm.querySelector<HTMLInputElement>('input[name="email"]');
-        if (!emailInput) {
-            throw new Error("復旧用メールアドレスの入力欄がありません。");
-        }
-        emailInput.value = status.pendingEmail ?? status.email ?? "";
-        recoveryEmailStatusMessage.textContent = status.verified
-            ? `確認済み: ${status.email}`
-            : status.pendingEmail
-                ? `確認待ち: ${status.pendingEmail}`
-                : "復旧用メールアドレスは未登録です。";
-        recoveryStatusMessage.textContent = "";
-    } catch (error) {
-        recoveryStatusMessage.textContent = getUserMessage(
-            error,
-            "復旧用メールアドレスの状態を確認できませんでした。もう一度お試しください。",
-        );
-    }
-});
+interface RecoveryEmailStatus {
+    email: string | null;
+    pendingEmail: string | null;
+    verified: boolean;
+}
 
-manageRecoveryEmailForm.addEventListener("submit", async (event: SubmitEvent) => {
-    event.preventDefault();
-    const email = new FormData(manageRecoveryEmailForm).get("email");
-    if (typeof email !== "string") {
-        recoveryStatusMessage.textContent = "復旧用メールアドレスを入力してください。";
+type RecoveryDialogState =
+    | { mode: "loading" }
+    | { mode: "error"; message: string }
+    | { mode: "form"; status: RecoveryEmailStatus; draftEmail: string; message: string; submitting: boolean }
+    | { mode: "pending"; email: string; justSent: boolean; message: string; previousStatus: RecoveryEmailStatus }
+    | { mode: "verify"; message: string; verifying: boolean };
+
+let recoveryDialogState: RecoveryDialogState = { mode: "loading" };
+
+function createRecoveryHeading(text: string): HTMLHeadingElement {
+    const heading = document.createElement("h2");
+    heading.id = "recovery-dialog-heading";
+    heading.textContent = text;
+    return heading;
+}
+
+function createRecoveryMessage(text: string, isStatus = true): HTMLParagraphElement {
+    const paragraph = document.createElement("p");
+    if (isStatus) {
+        paragraph.setAttribute("role", "status");
+        paragraph.setAttribute("aria-live", "polite");
+    }
+    paragraph.textContent = text;
+    return paragraph;
+}
+
+function createRecoveryCloseButton(label = "閉じる"): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.addEventListener("click", () => recoveryCodeModal.close());
+    return button;
+}
+
+function renderRecoveryDialog(): void {
+    const state = recoveryDialogState;
+    const nodes: Node[] = [];
+
+    if (state.mode === "loading") {
+        nodes.push(
+            createRecoveryHeading("アカウント復旧設定"),
+            createRecoveryMessage("復旧用メールアドレスの状態を確認しています…"),
+        );
+        const actions = document.createElement("div");
+        actions.className = "recovery-dialog-actions";
+        actions.append(createRecoveryCloseButton());
+        nodes.push(actions);
+        recoveryDialogBody.replaceChildren(...nodes);
         return;
     }
-    const submitButton = manageRecoveryEmailForm.querySelector<HTMLButtonElement>('button[type="submit"]');
-    if (submitButton) {
-        submitButton.disabled = true;
+
+    if (state.mode === "error") {
+        nodes.push(
+            createRecoveryHeading("アカウント復旧設定"),
+            createRecoveryMessage(state.message),
+        );
+        const actions = document.createElement("div");
+        actions.className = "recovery-dialog-actions";
+        const retryButton = document.createElement("button");
+        retryButton.type = "button";
+        retryButton.className = "primary-action";
+        retryButton.textContent = "再試行";
+        retryButton.addEventListener("click", () => {
+            void loadRecoveryEmailDialog();
+        });
+        actions.append(createRecoveryCloseButton(), retryButton);
+        nodes.push(actions);
+        recoveryDialogBody.replaceChildren(...nodes);
+        return;
     }
-    recoveryStatusMessage.textContent = "確認メールを送信しています…";
+
+    if (state.mode === "verify") {
+        nodes.push(
+            createRecoveryHeading("メールアドレスの確認"),
+            createRecoveryMessage(state.message),
+        );
+        const actions = document.createElement("div");
+        actions.className = "recovery-dialog-actions";
+        const verifyButton = document.createElement("button");
+        verifyButton.type = "button";
+        verifyButton.className = "primary-action";
+        verifyButton.disabled = state.verifying;
+        verifyButton.textContent = state.verifying ? "確認中…" : "メールアドレスを確認する";
+        verifyButton.addEventListener("click", () => {
+            void handleVerifyRecoveryEmail();
+        });
+        actions.append(createRecoveryCloseButton(), verifyButton);
+        nodes.push(actions);
+        recoveryDialogBody.replaceChildren(...nodes);
+        return;
+    }
+
+    if (state.mode === "pending") {
+        nodes.push(
+            createRecoveryHeading(state.justSent ? "確認メールを送信しました" : "メールアドレスの確認待ち"),
+            createRecoveryMessage(state.message),
+        );
+        const card = document.createElement("div");
+        card.className = "recovery-email-card";
+        const emailLabel = document.createElement("span");
+        emailLabel.className = "recovery-email-label";
+        emailLabel.textContent = "送信先";
+        const emailValue = document.createElement("strong");
+        emailValue.className = "recovery-email-value";
+        emailValue.textContent = state.email;
+        card.append(emailLabel, emailValue);
+        nodes.push(card);
+
+        const note = document.createElement("p");
+        note.className = "recovery-dialog-note";
+        note.textContent = "届かない場合は迷惑メールフォルダをご確認のうえ、変更・再送をお試しください。";
+        nodes.push(note);
+
+        const actions = document.createElement("div");
+        actions.className = "recovery-dialog-actions";
+        const editButton = document.createElement("button");
+        editButton.type = "button";
+        editButton.textContent = "変更・再送する";
+        editButton.addEventListener("click", () => {
+            recoveryDialogState = {
+                mode: "form",
+                status: state.previousStatus,
+                draftEmail: state.email,
+                message: "",
+                submitting: false,
+            };
+            renderRecoveryDialog();
+            recoveryDialogBody.querySelector<HTMLInputElement>('input[name="email"]')?.focus();
+        });
+        const closeButton = createRecoveryCloseButton();
+        closeButton.className = "primary-action";
+        actions.append(editButton, closeButton);
+        nodes.push(actions);
+        recoveryDialogBody.replaceChildren(...nodes);
+        return;
+    }
+
+    // mode === "form"
+    nodes.push(createRecoveryHeading("アカウント復旧設定"));
+    if (state.message) {
+        nodes.push(createRecoveryMessage(state.message));
+    }
+    const statusText = state.status.verified && state.status.email
+        ? `確認済み: ${state.status.email}`
+        : "復旧用メールアドレスは未登録です。";
+    const statusLine = document.createElement("p");
+    statusLine.className = "recovery-dialog-status";
+    statusLine.textContent = statusText;
+    nodes.push(statusLine);
+
+    const form = document.createElement("form");
+    form.id = "recovery-email-form";
+    const label = document.createElement("label");
+    label.textContent = "復旧用メールアドレス";
+    const input = document.createElement("input");
+    input.name = "email";
+    input.type = "email";
+    input.maxLength = 254;
+    input.autocomplete = "email";
+    input.required = true;
+    input.value = state.draftEmail;
+    input.disabled = state.submitting;
+    label.append(input);
+    form.append(label);
+
+    const actions = document.createElement("div");
+    actions.className = "recovery-dialog-actions";
+    const submitButton = document.createElement("button");
+    submitButton.type = "submit";
+    submitButton.className = "primary-action";
+    submitButton.disabled = state.submitting;
+    submitButton.textContent = state.submitting ? "送信中…" : "確認メールを送信";
+    actions.append(createRecoveryCloseButton(), submitButton);
+    form.append(actions);
+
+    form.addEventListener("submit", (event: SubmitEvent) => {
+        event.preventDefault();
+        void handleSubmitRecoveryEmail(input.value);
+    });
+
+    nodes.push(form);
+    recoveryDialogBody.replaceChildren(...nodes);
+}
+
+async function loadRecoveryEmailDialog(): Promise<void> {
+    recoveryDialogState = { mode: "loading" };
+    renderRecoveryDialog();
+    try {
+        const status = await requestJson<RecoveryEmailStatus>("/api/recovery-email");
+        if (status.pendingEmail) {
+            recoveryDialogState = {
+                mode: "pending",
+                email: status.pendingEmail,
+                justSent: false,
+                message: "確認メールを送信済みです。メール内のリンクを開いて登録を完了してください。",
+                previousStatus: status,
+            };
+        } else {
+            recoveryDialogState = {
+                mode: "form",
+                status,
+                draftEmail: status.email ?? "",
+                message: "",
+                submitting: false,
+            };
+        }
+    } catch (error) {
+        recoveryDialogState = {
+            mode: "error",
+            message: getUserMessage(
+                error,
+                "復旧用メールアドレスの状態を確認できませんでした。もう一度お試しください。",
+            ),
+        };
+    }
+    renderRecoveryDialog();
+}
+
+async function handleSubmitRecoveryEmail(rawEmail: string): Promise<void> {
+    if (recoveryDialogState.mode !== "form") {
+        return;
+    }
+    const previousStatus = recoveryDialogState.status;
+    const trimmedEmail = rawEmail.trim();
+    if (!trimmedEmail) {
+        recoveryDialogState = {
+            ...recoveryDialogState,
+            draftEmail: rawEmail,
+            message: "復旧用メールアドレスを入力してください。",
+        };
+        renderRecoveryDialog();
+        return;
+    }
+    recoveryDialogState = {
+        ...recoveryDialogState,
+        draftEmail: trimmedEmail,
+        message: "確認メールを送信しています…",
+        submitting: true,
+    };
+    renderRecoveryDialog();
     try {
         const result = await requestJson<{ message: string }>("/api/recovery-email", {
             method: "POST",
-            body: JSON.stringify({ email }),
+            body: JSON.stringify({ email: trimmedEmail }),
         });
-        recoveryStatusMessage.textContent = result.message;
-        recoveryEmailStatusMessage.textContent = `確認待ち: ${email.trim()}`;
+        recoveryDialogState = {
+            mode: "pending",
+            email: trimmedEmail.toLowerCase(),
+            justSent: true,
+            message: result.message,
+            previousStatus: {
+                ...previousStatus,
+                pendingEmail: trimmedEmail.toLowerCase(),
+            },
+        };
     } catch (error) {
-        recoveryStatusMessage.textContent = getUserMessage(
-            error,
-            "確認メールを送信できませんでした。時間をおいてもう一度お試しください。",
-        );
-    } finally {
-        if (submitButton) {
-            submitButton.disabled = false;
-        }
+        recoveryDialogState = {
+            mode: "form",
+            status: previousStatus,
+            draftEmail: trimmedEmail,
+            message: getUserMessage(
+                error,
+                "確認メールを送信できませんでした。時間をおいてもう一度お試しください。",
+            ),
+            submitting: false,
+        };
     }
-});
+    renderRecoveryDialog();
+}
 
-verifyRecoveryEmailButton.addEventListener("click", async () => {
+async function handleVerifyRecoveryEmail(): Promise<void> {
     if (!pendingRecoveryEmailToken) {
-        recoveryStatusMessage.textContent = "確認リンクが無効か、期限切れです。";
+        recoveryDialogState = {
+            mode: "verify",
+            message: "確認リンクが無効か、期限切れです。",
+            verifying: false,
+        };
+        renderRecoveryDialog();
         return;
     }
-    verifyRecoveryEmailButton.disabled = true;
-    recoveryStatusMessage.textContent = "メールアドレスを確認しています…";
+    recoveryDialogState = {
+        mode: "verify",
+        message: "メールアドレスを確認しています…",
+        verifying: true,
+    };
+    renderRecoveryDialog();
     try {
         const result = await requestJson<{ success: boolean; email: string }>("/api/recovery-email/verify", {
             method: "POST",
             body: JSON.stringify({ token: pendingRecoveryEmailToken }),
         });
         pendingRecoveryEmailToken = null;
-        verifyRecoveryEmailButton.hidden = true;
-        manageRecoveryEmailForm.hidden = false;
         recoveryCodeModal.close();
         emailConfirmedMessage.textContent = `確認済み: ${result.email}`;
         emailConfirmedDialog.showModal();
     } catch (error) {
-        recoveryStatusMessage.textContent = getUserMessage(
-            error,
-            "メールアドレスを確認できませんでした。もう一度お試しください。",
-        );
-    } finally {
-        verifyRecoveryEmailButton.disabled = false;
+        recoveryDialogState = {
+            mode: "verify",
+            message: getUserMessage(
+                error,
+                "メールアドレスを確認できませんでした。もう一度お試しください。",
+            ),
+            verifying: false,
+        };
+        renderRecoveryDialog();
     }
+}
+
+openRecoveryDialogButton.addEventListener("click", () => {
+    if (pendingRecoveryEmailToken) {
+        recoveryDialogState = {
+            mode: "verify",
+            message: "メール内のリンクを開きました。下のボタンから確認を完了してください。",
+            verifying: false,
+        };
+        renderRecoveryDialog();
+        if (!recoveryCodeModal.open) {
+            recoveryCodeModal.showModal();
+        }
+        return;
+    }
+    if (!recoveryCodeModal.open) {
+        recoveryCodeModal.showModal();
+    }
+    void loadRecoveryEmailDialog();
 });
 
-dismissRecoveryDialogButton.addEventListener("click", () => recoveryCodeModal.close());
 recoveryCodeModal.addEventListener("close", () => {
     if (pendingRecoveryEmailToken) {
         pendingRecoveryEmailToken = null;
-        manageRecoveryEmailForm.hidden = false;
-        verifyRecoveryEmailButton.hidden = true;
-        recoveryStatusMessage.textContent = "";
     }
 });
 dismissEmailConfirmedButton.addEventListener("click", () => emailConfirmedDialog.close());
@@ -3251,9 +3478,11 @@ compactLayout.addEventListener("change", () => {
 void checkAuthentication();
 showAuthPage(authPageFromHash());
 if (pendingRecoveryEmailToken) {
-    recoveryEmailStatusMessage.textContent = "メール内のリンクを開きました。確認を完了してください。";
-    recoveryStatusMessage.textContent = "";
-    manageRecoveryEmailForm.hidden = true;
-    verifyRecoveryEmailButton.hidden = false;
+    recoveryDialogState = {
+        mode: "verify",
+        message: "メール内のリンクを開きました。下のボタンから確認を完了してください。",
+        verifying: false,
+    };
+    renderRecoveryDialog();
     recoveryCodeModal.showModal();
 }

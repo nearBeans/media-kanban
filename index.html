@@ -242,19 +242,8 @@
             <button id="close-account-icon-dialog" type="button">閉じる</button>
         </div>
     </dialog>
-    <dialog id="recovery-dialog" class="recovery-dialog">
-        <h2>アカウント復旧設定</h2>
-        <p id="recovery-dialog-message" role="status" aria-live="polite"></p>
-        <p id="recovery-email-status"></p>
-        <form id="recovery-email-form">
-            <label>
-                復旧用メールアドレス
-                <input name="email" type="email" maxlength="254" autocomplete="email" required>
-            </label>
-            <button type="submit">確認メールを送信／再送</button>
-        </form>
-        <button id="confirm-recovery-email" type="button" hidden>メールアドレスを確認する</button>
-        <button id="close-recovery-dialog" type="button">閉じる</button>
+    <dialog id="recovery-dialog" class="recovery-dialog" aria-labelledby="recovery-dialog-heading">
+        <div id="recovery-dialog-body"></div>
     </dialog>
     <dialog id="recovery-email-confirmed-dialog" class="recovery-dialog recovery-email-confirmed-dialog">
         <p id="recovery-email-confirmed-message"></p>
