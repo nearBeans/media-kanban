@@ -100,9 +100,25 @@ test("serves the app with security headers", async () => {
     assert.match(html, /id="open-import-csv"/);
     assert.match(html, /id="initial-registration"/);
     assert.match(html, /id="app-toast"/);
+    assert.match(html, /id="account-menu-dialog"/);
+    assert.match(html, /id="account-menu-button"/);
+    assert.match(html, /id="view-kanban"/);
+    assert.match(html, /id="view-table"/);
+    assert.match(html, /id="icon-view-board"/);
+    assert.match(html, /id="icon-view-table"/);
+    assert.match(html, /id="table-filter-panel"/);
+    assert.match(html, /id="toggle-table-filters"/);
+    assert.match(html, /id="column-nav"/);
+    assert.match(html, /Medikan<\/span>/);
+    assert.match(html, /id="account-icon-dialog"/);
+    assert.match(html, /id="manage-account-icon"/);
     assert.match(html, /id="delete-account"/);
     assert.match(html, /id="sign-out-dialog"/);
     assert.match(html, /id="delete-account-dialog"/);
+    assert.doesNotMatch(html, /id="toggle-view"/);
+    assert.doesNotMatch(html, /id="account-name"/);
+    assert.doesNotMatch(html, /class="account-actions"/);
+    assert.doesNotMatch(html, /class="mobile-board-hint"/);
     assert.match(html, /src="src\/js\/main\.js\?v=[0-9a-f]{10}"/);
     assert.doesNotMatch(html, /id="app-message"/);
     assert.doesNotMatch(html, /id="analyze-csv-columns"/);
@@ -194,6 +210,46 @@ test("protects account deletion endpoint", async () => {
     });
     assert.equal(unauthenticated.status, 401);
     assert.match(unauthenticated.headers.get("content-security-policy") ?? "", /default-src 'self'/);
+});
+
+test("protects account icon endpoints", async () => {
+    const pngBytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    const request = async (method, headers, body) => await fetch(`${origin}/api/account/icon`, {
+        method,
+        headers,
+        body,
+    });
+
+    for (const method of ["PUT", "DELETE"]) {
+        const crossHeaders = { Origin: "https://attacker.invalid" };
+        let crossBody;
+        if (method === "PUT") {
+            crossHeaders["Content-Type"] = "image/png";
+            crossBody = pngBytes;
+        }
+        const crossOrigin = await request(method, crossHeaders, crossBody);
+        assert.equal(crossOrigin.status, 403, `${method} cross-origin`);
+
+        const missingHeaders = {};
+        let missingBody;
+        if (method === "PUT") {
+            missingHeaders["Content-Type"] = "image/png";
+            missingBody = pngBytes;
+        }
+        const missingOrigin = await request(method, missingHeaders, missingBody);
+        assert.equal(missingOrigin.status, 403, `${method} missing origin`);
+
+        const sameHeaders = { Origin: origin };
+        let sameBody;
+        if (method === "PUT") {
+            sameHeaders["Content-Type"] = "image/png";
+            sameBody = pngBytes;
+        }
+        const unauthenticated = await request(method, sameHeaders, sameBody);
+        assert.equal(unauthenticated.status, 401, `${method} unauthenticated`);
+        assert.match(unauthenticated.headers.get("content-security-policy") ?? "", /default-src 'self'/);
+    }
 });
 
 test("registration is open without a code", async () => {

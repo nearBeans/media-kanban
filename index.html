@@ -20,6 +20,22 @@
 </head>
 
 <body>
+    <svg class="icon-sprite" aria-hidden="true" focusable="false">
+        <symbol id="icon-view-board" viewBox="0 0 24 24">
+            <path d="M4.25 6.1V17.9" />
+            <path d="M9.75 4.6V19.4" />
+            <path d="M15.25 5.4V18.6" />
+            <path d="M20.75 7.2V16.8" />
+        </symbol>
+        <symbol id="icon-view-table" viewBox="0 0 24 24">
+            <path d="M4 6.3H20" />
+            <path d="M4 12.3H20" />
+            <path d="M4 18.3H15.2" />
+        </symbol>
+        <symbol id="icon-chevron-down" viewBox="0 0 24 24">
+            <path d="m6 9 6 6 6-6" />
+        </symbol>
+    </svg>
     <main id="auth-panel" class="auth-panel">
         <h1>Media Kanban</h1>
         <p id="auth-message" role="status" aria-live="polite"></p>
@@ -68,18 +84,47 @@
         <a href="#recovery">メールアドレス入力に戻る</a>
     </main>
     <header id="account-bar" class="account-bar" hidden>
-        <span id="account-name"></span>
-        <div class="account-actions">
-            <button id="export-csv" type="button">CSVエクスポート</button>
-            <button id="open-import-csv" type="button">CSVインポート</button>
-            <button id="manage-recovery-email" type="button">復旧設定</button>
-            <button id="sign-out" type="button">ログアウト</button>
-            <button id="delete-account" type="button" class="danger-button">アカウント削除</button>
+        <div class="app-brand">
+            <svg class="brand-mark icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <use href="#icon-view-board" />
+            </svg>
+            <span>Medikan</span>
         </div>
-        <div class="view-switch">
-            <button id="toggle-view" type="button" aria-label="表形式に切り替え" title="表形式に切り替え">表</button>
-        </div>
+        <nav class="view-switch" role="group" aria-label="表示の切り替え">
+            <button id="view-kanban" type="button" data-view="kanban" aria-label="カンバンで見る" title="カンバン"
+                aria-pressed="true">
+                <svg class="view-icon icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                    <use href="#icon-view-board" />
+                </svg>
+            </button>
+            <button id="view-table" type="button" data-view="table" aria-label="表形式で見る" title="表形式"
+                aria-pressed="false">
+                <svg class="view-icon icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                    <use href="#icon-view-table" />
+                </svg>
+            </button>
+        </nav>
+        <button id="account-menu-button" type="button" aria-expanded="false" aria-haspopup="menu"
+            aria-controls="account-menu-dialog" aria-label="アカウントメニューを開く">
+            <span id="account-avatar" class="account-avatar">
+                <img id="account-icon-image" alt="" hidden>
+                <span id="account-avatar-initials" class="avatar-initials" aria-hidden="true"></span>
+            </span>
+        </button>
     </header>
+    <dialog id="account-menu-dialog" class="account-menu-dialog" role="menu" aria-label="アカウントメニュー">
+        <div class="account-menu-actions">
+            <button id="export-csv" type="button" class="account-menu-action" role="menuitem">CSVエクスポート</button>
+            <button id="open-import-csv" type="button" class="account-menu-action" role="menuitem">CSVインポート</button>
+            <button id="manage-recovery-email" type="button" class="account-menu-action" role="menuitem">復旧設定</button>
+            <button id="manage-account-icon" type="button" class="account-menu-action" role="menuitem">アイコン設定</button>
+            <button id="sign-out" type="button" class="account-menu-action" role="menuitem">ログアウト</button>
+            <button id="delete-account" type="button" class="account-menu-action danger-button" role="menuitem">アカウント削除</button>
+        </div>
+    </dialog>
     <dialog id="csv-import-dialog" class="recovery-dialog csv-import-dialog" aria-labelledby="csv-import-heading">
         <div class="dialog-header">
             <h2 id="csv-import-heading">CSVインポート</h2>
@@ -118,6 +163,21 @@
         <div class="confirm-dialog-actions">
             <button id="cancel-delete-account" type="button">キャンセル</button>
             <button id="confirm-delete-account" type="button" class="danger-button" disabled>アカウントを完全に削除</button>
+        </div>
+    </dialog>
+    <dialog id="account-icon-dialog" class="recovery-dialog account-icon-dialog" aria-labelledby="account-icon-heading">
+        <h2 id="account-icon-heading">アイコンの設定</h2>
+        <p>画像を選ぶと、この画面で正方形に整えたうえで保存できます。</p>
+        <div id="account-icon-preview" class="account-icon-preview"></div>
+        <p id="account-icon-message" role="status" aria-live="polite"></p>
+        <label>
+            アイコンにする画像
+            <input id="account-icon-file" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp">
+        </label>
+        <div class="account-icon-actions">
+            <button id="remove-account-icon" type="button">現在のアイコンを削除</button>
+            <button id="save-account-icon" type="button" class="primary-action" disabled>保存する</button>
+            <button id="close-account-icon-dialog" type="button">閉じる</button>
         </div>
     </dialog>
     <dialog id="recovery-dialog" class="recovery-dialog">
@@ -179,7 +239,6 @@
             </section>
         </form>
     </dialog>
-    <p class="mobile-board-hint" hidden>列は左右にスワイプして切り替えられます</p>
     <main class="kanban-board" aria-label="カンバンボード" hidden>
         <section class="yet" data-status="yet" hidden>
             <h1>未視聴・未読</h1>
@@ -206,32 +265,52 @@
             </div>
         </section>
     </main>
+    <nav id="column-nav" class="column-nav" aria-label="カンバンの列" hidden>
+        <button type="button" data-status="yet" aria-label="未視聴・未読の列へ移動"><span></span></button>
+        <button type="button" data-status="now" aria-label="視聴中・読書中の列へ移動"><span></span></button>
+        <button type="button" data-status="done" aria-label="完結・読了の列へ移動"><span></span></button>
+        <button type="button" data-status="stop" aria-label="断念の列へ移動"><span></span></button>
+    </nav>
     <main id="table-view" class="table-view" aria-label="カード一覧" hidden>
         <h1>カード一覧</h1>
-        <div class="table-filters">
-            <label>
-                状態
-                <select id="table-status-filter">
-                    <option value="">すべて</option>
-                    <option value="yet">未視聴・未読</option>
-                    <option value="now">視聴中・読書中</option>
-                    <option value="done">完結・読了</option>
-                    <option value="stop">断念</option>
-                </select>
-            </label>
-            <label class="table-search">
-                タイトル検索
-                <input id="table-search" type="search" placeholder="タイトルを入力" autocomplete="off">
-            </label>
-            <fieldset id="table-tag-filters">
-                <legend>タグ（選択したタグを含むカード）</legend>
-                <label><input type="checkbox" name="filter-tag" value="マンガ">マンガ</label>
-                <label><input type="checkbox" name="filter-tag" value="アニメ">アニメ</label>
-                <label><input type="checkbox" name="filter-tag" value="ラノベ">ラノベ</label>
-                <label><input type="checkbox" name="filter-tag" value="ゲーム">ゲーム</label>
-            </fieldset>
-            <button id="clear-table-filters" type="button">絞り込みを解除</button>
-            <output id="table-result-count" aria-live="polite"></output>
+        <div class="table-filters" data-open="false">
+            <div class="table-filter-summary">
+                <button id="toggle-table-filters" type="button" aria-expanded="false" aria-controls="table-filter-panel">
+                    <svg class="icon filter-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                        <use href="#icon-chevron-down" />
+                    </svg>
+                    <span>絞り込み</span>
+                </button>
+                <output id="table-result-count" aria-live="polite"></output>
+                <button id="clear-table-filters" type="button" class="table-clear-button" hidden>条件を消す</button>
+            </div>
+            <p id="table-filter-summary" class="table-filter-state" hidden></p>
+            <div id="table-filter-panel" class="table-filter-panel" inert>
+                <div class="table-filter-controls">
+                    <label>
+                        状態
+                        <select id="table-status-filter">
+                            <option value="">すべて</option>
+                            <option value="yet">未視聴・未読</option>
+                            <option value="now">視聴中・読書中</option>
+                            <option value="done">完結・読了</option>
+                            <option value="stop">断念</option>
+                        </select>
+                    </label>
+                    <label class="table-search">
+                        タイトル検索
+                        <input id="table-search" type="search" placeholder="タイトルを入力" autocomplete="off">
+                    </label>
+                    <fieldset id="table-tag-filters">
+                        <legend>タグ（選択したタグを含むカード）</legend>
+                        <label><input type="checkbox" name="filter-tag" value="マンガ">マンガ</label>
+                        <label><input type="checkbox" name="filter-tag" value="アニメ">アニメ</label>
+                        <label><input type="checkbox" name="filter-tag" value="ラノベ">ラノベ</label>
+                        <label><input type="checkbox" name="filter-tag" value="ゲーム">ゲーム</label>
+                    </fieldset>
+                </div>
+            </div>
         </div>
         <p class="table-scroll-hint">表はスクロールして確認できます</p>
         <div class="table-scroll" role="region" aria-label="カード一覧表" tabindex="0">

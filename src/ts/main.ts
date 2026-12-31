@@ -1,6 +1,22 @@
 import { authClient } from "./auth-client";
 
-const board = document.querySelector<HTMLElement>(".kanban-board");
+function requiredElement<T extends Element>(selector: string): T {
+    const element = document.querySelector(selector);
+    if (!element) {
+        throw new Error(`The application is missing ${selector}.`);
+    }
+    return element as T;
+}
+
+function requiredClosest<T extends Element>(element: Element, selector: string): T {
+    const result = element.closest(selector);
+    if (!result) {
+        throw new Error(`The application is missing ${selector} inside a parent element.`);
+    }
+    return result as T;
+}
+
+const board = requiredElement<HTMLElement>(".kanban-board");
 const authPanel = document.querySelector<HTMLElement>("#auth-panel");
 const authMessage = document.querySelector<HTMLElement>("#auth-message");
 const recoveryRequestPanel = document.querySelector<HTMLElement>("#recovery-request-panel");
@@ -15,9 +31,15 @@ const recoveryForm = document.querySelector<HTMLFormElement>("#recovery-form");
 const requestRecoveryCodeForm = document.querySelector<HTMLFormElement>("#request-recovery-code-form");
 const loginButton = document.querySelector<HTMLButtonElement>("#passkey-login");
 const accountBar = document.querySelector<HTMLElement>("#account-bar");
-const accountName = document.querySelector<HTMLElement>("#account-name");
+const accountAvatar = requiredElement<HTMLElement>("#account-avatar");
+const accountIconImage = requiredElement<HTMLImageElement>("#account-icon-image");
+const accountAvatarInitials = requiredElement<HTMLElement>("#account-avatar-initials");
+const accountMenuButton = requiredElement<HTMLButtonElement>("#account-menu-button");
+const accountMenuDialog = requiredElement<HTMLDialogElement>("#account-menu-dialog");
+
 const signOutButton = document.querySelector<HTMLButtonElement>("#sign-out");
-const toggleViewButton = document.querySelector<HTMLButtonElement>("#toggle-view");
+const viewKanbanButton = requiredElement<HTMLButtonElement>("#view-kanban");
+const viewTableButton = requiredElement<HTMLButtonElement>("#view-table");
 const exportCsvButton = document.querySelector<HTMLButtonElement>("#export-csv");
 const openCsvImportButton = document.querySelector<HTMLButtonElement>("#open-import-csv");
 const csvImportDialog = document.querySelector<HTMLDialogElement>("#csv-import-dialog");
@@ -40,9 +62,14 @@ const tableView = document.querySelector<HTMLElement>("#table-view");
 const tableStatusFilter = document.querySelector<HTMLSelectElement>("#table-status-filter");
 const tableSearch = document.querySelector<HTMLInputElement>("#table-search");
 const tableTagFilters = document.querySelector<HTMLElement>("#table-tag-filters");
-const clearTableFiltersButton = document.querySelector<HTMLButtonElement>("#clear-table-filters");
+const clearTableFiltersButton = requiredElement<HTMLButtonElement>("#clear-table-filters");
 const tableResultCount = document.querySelector<HTMLOutputElement>("#table-result-count");
 const tableRows = document.querySelector<HTMLTableSectionElement>("#table-rows");
+const tableFilterToggle = requiredElement<HTMLButtonElement>("#toggle-table-filters");
+const tableFilterPanel = requiredElement<HTMLElement>("#table-filter-panel");
+const tableFilterContainer = requiredClosest<HTMLElement>(tableFilterPanel, ".table-filters");
+const tableFilterSummary = requiredElement<HTMLElement>("#table-filter-summary");
+
 const cardEditorDialog = document.querySelector<HTMLDialogElement>("#card-editor-dialog");
 const cardEditorForm = document.querySelector<HTMLFormElement>("#card-editor-form");
 const cardEditorFields = document.querySelector<HTMLElement>("#card-editor-fields");
@@ -67,8 +94,16 @@ const closeRecoveryDialogButton = document.querySelector<HTMLButtonElement>("#cl
 const recoveryEmailConfirmedDialog = document.querySelector<HTMLDialogElement>("#recovery-email-confirmed-dialog");
 const recoveryEmailConfirmedMessage = document.querySelector<HTMLElement>("#recovery-email-confirmed-message");
 const closeRecoveryEmailConfirmedButton = document.querySelector<HTMLButtonElement>("#close-recovery-email-confirmed");
+const accountIconDialog = requiredElement<HTMLDialogElement>("#account-icon-dialog");
+const accountIconFileInput = requiredElement<HTMLInputElement>("#account-icon-file");
+const accountIconMessage = requiredElement<HTMLElement>("#account-icon-message");
+const accountIconPreview = requiredElement<HTMLElement>("#account-icon-preview");
+const saveAccountIconButton = requiredElement<HTMLButtonElement>("#save-account-icon");
+const removeAccountIconButton = requiredElement<HTMLButtonElement>("#remove-account-icon");
+const closeAccountIconDialogButton = requiredElement<HTMLButtonElement>("#close-account-icon-dialog");
+const manageAccountIconButton = requiredElement<HTMLButtonElement>("#manage-account-icon");
 const appToast = document.querySelector<HTMLElement>("#app-toast");
-const mobileBoardHint = document.querySelector<HTMLElement>(".mobile-board-hint");
+const columnNav = requiredElement<HTMLElement>("#column-nav");
 let draggedCard: HTMLElement | null = null;
 let dropSection: HTMLElement | null = null;
 let dropBefore: HTMLElement | null = null;
@@ -115,8 +150,12 @@ interface CardData {
     position: number;
     tags: string[];
 }
+interface AccountIconData {
+    type: string;
+    data: string;
+}
 interface CardsResponse {
-    user: { id: string; name: string };
+    user: { id: string; name: string; icon?: AccountIconData | null };
     cards: CardData[];
 }
 interface CsvColumnMatch {
@@ -146,20 +185,36 @@ let isImportingCsv = false;
 let csvLoadGeneration = 0;
 let appMessageTimer: number | undefined;
 let appMessageHideTimer: number | undefined;
+let currentUserName = "";
+let activeAccountIconDataUrl = "";
+let pendingAccountIcon: { type: string; blob: Blob } | null = null;
+let pendingAccountIconObjectUrl = "";
+let accountMenuOpen = false;
+let suppressAccountMenuActionClick = false;
+let ignoreAccountMenuToggleUntil = 0;
+let columnNavActiveStatus: CardStatus = "yet";
+let tableFilterOpen = false;
+let accountIconProcessing = false;
+let accountIconRequestInFlight = false;
+let ignoreBoardClickUntil = 0;
 
 if (!board || !authPanel || !authMessage || !recoveryRequestPanel || !recoveryRequestMessage ||
     !signupPanel || !signupMessage || !signupLink || !registrationForm || !recoveryCodePanel ||
     !recoveryCodeMessage || !recoveryForm || !requestRecoveryCodeForm || !loginButton ||
-    !accountBar || !accountName || !signOutButton || !manageRecoveryEmailButton || !recoveryDialog ||
-    !toggleViewButton || !tableView || !tableStatusFilter || !tableSearch ||
+    !accountBar || !accountAvatar || !accountIconImage || !accountAvatarInitials || !accountMenuButton ||
+    !accountMenuDialog || !signOutButton || !manageRecoveryEmailButton || !recoveryDialog ||
+    !viewKanbanButton || !viewTableButton || !tableView || !tableStatusFilter || !tableSearch ||
     !tableTagFilters || !clearTableFiltersButton || !tableResultCount || !tableRows ||
+    !tableFilterToggle || !tableFilterPanel || !tableFilterContainer || !tableFilterSummary ||
     !cardEditorDialog || !cardEditorForm || !cardEditorFields || !cardEditorActions ||
     !cardEditorTitle || !cardEditorStatus || !cardEditorTags || !cardEditorMessage ||
     !deleteCardButton || !cardDeleteConfirmation || !cardDeleteTitle ||
     !confirmDeleteCardButton || !cancelDeleteCardButton || !closeCardEditorButton ||
     !recoveryDialogMessage || !recoveryEmailStatus || !recoveryEmailForm ||
     !confirmRecoveryEmailButton || !closeRecoveryDialogButton || !recoveryEmailConfirmedDialog ||
-    !recoveryEmailConfirmedMessage || !closeRecoveryEmailConfirmedButton || !appToast || !mobileBoardHint ||
+    !recoveryEmailConfirmedMessage || !closeRecoveryEmailConfirmedButton || !appToast || !columnNav ||
+    !accountIconDialog || !accountIconFileInput || !accountIconMessage || !accountIconPreview ||
+    !saveAccountIconButton || !removeAccountIconButton || !manageAccountIconButton || !closeAccountIconDialogButton ||
     !exportCsvButton || !openCsvImportButton || !csvImportDialog || !csvFileInput ||
     !csvColumnMapping || !csvImportMessage || !csvPreview ||
     !submitCsvImportButton || !closeCsvImportButton ||
@@ -168,6 +223,13 @@ if (!board || !authPanel || !authMessage || !recoveryRequestPanel || !recoveryRe
     !deleteAccountMessage || !cancelDeleteAccountButton || !confirmDeleteAccountButton) {
     throw new Error("The application is missing required page elements.");
 }
+
+const compactLayout = window.matchMedia("(max-width: 640px)");
+const columnNavButtons = Array.from(columnNav.querySelectorAll<HTMLButtonElement>("button[data-status]"));
+if (columnNavButtons.length !== cardStatusOrder.length) {
+    throw new Error("The kanban column navigation is incomplete.");
+}
+
 const pageBoard = board;
 const loginPanel = authPanel;
 const liveAuthMessage = authMessage;
@@ -182,9 +244,7 @@ const accountRecoveryForm = recoveryForm;
 const requestRecoveryCode = requestRecoveryCodeForm;
 const passkeyLogin = loginButton;
 const userBar = accountBar;
-const userName = accountName;
 const logOutButton = signOutButton;
-const viewSwitcher = toggleViewButton;
 const cardTableView = tableView;
 const cardTableStatusFilter = tableStatusFilter;
 const cardTableSearch = tableSearch;
@@ -217,7 +277,6 @@ const emailConfirmedDialog = recoveryEmailConfirmedDialog;
 const emailConfirmedMessage = recoveryEmailConfirmedMessage;
 const dismissEmailConfirmedButton = closeRecoveryEmailConfirmedButton;
 const toastRegion = appToast;
-const boardSwipeHint = mobileBoardHint;
 const importDialog = csvImportDialog;
 const importFileInput = csvFileInput;
 const importColumnMapping = csvColumnMapping;
@@ -763,15 +822,92 @@ function setAppMessage(message: string, tone: "info" | "error" = "info"): void {
     }, 5200);
 }
 
+function updateViewButtons(view: BoardView): void {
+    viewKanbanButton.setAttribute("aria-pressed", String(view === "kanban"));
+    viewTableButton.setAttribute("aria-pressed", String(view === "table"));
+}
+
+function columnNavigationVisible(): boolean {
+    return compactLayout.matches && document.body.classList.contains("is-authenticated") && !pageBoard.hidden;
+}
+
+function isSupportedColumnStatus(value: unknown): value is CardStatus {
+    return typeof value === "string" && cardStatusOrder.includes(value as CardStatus);
+}
+
+function rememberColumnPreference(status: CardStatus): void {
+    try {
+        sessionStorage.setItem("medikan.kanban-column", status);
+    } catch {
+        // The board remains usable without a private storage area.
+    }
+}
+
+function preferredInitialColumn(): CardStatus {
+    let stored = "";
+    try {
+        stored = sessionStorage.getItem("medikan.kanban-column") ?? "";
+    } catch {
+        return "yet";
+    }
+    return isSupportedColumnStatus(stored) ? stored : "yet";
+}
+
+function updateColumnIndicator(): void {
+    columnNavButtons.forEach((button) => {
+        const status = button.dataset.status;
+        if (!isSupportedColumnStatus(status)) {
+            return;
+        }
+        const isActive = status === columnNavActiveStatus;
+        button.classList.toggle("is-active", isActive);
+        if (isActive) {
+            button.setAttribute("aria-current", "true");
+        } else {
+            button.removeAttribute("aria-current");
+        }
+    });
+}
+
+function animateColumnEntry(section: HTMLElement, direction: "left" | "right"): void {
+    section.removeAttribute("data-column-enter");
+    void section.offsetWidth;
+    section.setAttribute("data-column-enter", direction);
+    window.setTimeout(() => {
+        section.removeAttribute("data-column-enter");
+    }, 340);
+}
+
+function setActiveColumn(status: CardStatus, direction: "none" | "left" | "right" = "none"): void {
+    const previousStatus = columnNavActiveStatus;
+    columnNavActiveStatus = status;
+    board.dataset.activeColumn = status;
+    updateColumnIndicator();
+    rememberColumnPreference(status);
+
+    if (previousStatus !== status && compactLayout.matches && direction !== "none") {
+        const section = pageBoard.querySelector<HTMLElement>(`section[data-status="${status}"]`);
+        if (section) {
+            animateColumnEntry(section, direction);
+        }
+    }
+}
+
+function updateColumnNavigationVisibility(): void {
+    const visible = columnNavigationVisible();
+    columnNav.hidden = !visible;
+    if (!visible) {
+        updateColumnIndicator();
+    }
+}
+
 function setBoardView(view: BoardView): void {
     const isKanban = view === "kanban";
     pageBoard.hidden = !isKanban;
-    boardSwipeHint.hidden = !isKanban;
     cardTableView.hidden = isKanban;
-    viewSwitcher.textContent = isKanban ? "表" : "カ";
-    const nextViewLabel = isKanban ? "表形式に切り替え" : "カンバンに切り替え";
-    viewSwitcher.setAttribute("aria-label", nextViewLabel);
-    viewSwitcher.title = nextViewLabel;
+    updateViewButtons(view);
+    updateColumnNavigationVisibility();
+    setActiveColumn(columnNavActiveStatus);
     if (!isKanban) {
         renderCardTable();
     }
@@ -807,16 +943,371 @@ function navigateAuthPage(page: AuthPage): void {
     showAuthPage(page);
 }
 
+const clientAccountIconMimeTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+const maxSelectedIconBytes = 8 * 1024 * 1024;
+const maxEncodedIconBytes = 768 * 1024;
+
+function initialsFor(name: string): string {
+    const trimmed = name.trim();
+    if (!trimmed) {
+        return "M";
+    }
+
+    const parts = trimmed.split(/[\s\-_・.,，、]+/u).filter(Boolean);
+    const asciiWords = /^[A-Za-z]+$/;
+    if (parts.length >= 2 && parts.every((part) => asciiWords.test(part))) {
+        return parts.slice(0, 2).map((part) => part.charAt(0).toLocaleUpperCase("en-US")).join("");
+    }
+
+    const first = Array.from(trimmed)[0] ?? "";
+    return first ? first.toLocaleUpperCase() : "M";
+}
+
+function iconSourceDataUrl(icon?: AccountIconData | null): string {
+    if (!icon || !clientAccountIconMimeTypes.has(icon.type)) {
+        return "";
+    }
+    return `data:${icon.type};base64,${icon.data}`;
+}
+
+function renderHeaderAccount(): void {
+    if (activeAccountIconDataUrl) {
+        accountIconImage.src = activeAccountIconDataUrl;
+        accountIconImage.hidden = false;
+        accountAvatarInitials.textContent = "";
+    } else {
+        accountIconImage.removeAttribute("src");
+        accountIconImage.hidden = true;
+        accountAvatarInitials.textContent = initialsFor(currentUserName);
+    }
+}
+
+function applyAccountIdentity(user: { name: string; icon?: AccountIconData | null }): void {
+    currentUserName = user.name;
+    activeAccountIconDataUrl = iconSourceDataUrl(user.icon);
+    renderHeaderAccount();
+}
+
+function resetAccountIdentity(): void {
+    currentUserName = "";
+    activeAccountIconDataUrl = "";
+    clearPendingAccountIcon();
+    accountIconImage.removeAttribute("src");
+    accountIconImage.hidden = true;
+    accountAvatarInitials.textContent = "";
+}
+
+function clearPendingAccountIcon(): void {
+    if (pendingAccountIconObjectUrl) {
+        URL.revokeObjectURL(pendingAccountIconObjectUrl);
+    }
+    pendingAccountIcon = null;
+    pendingAccountIconObjectUrl = "";
+    saveAccountIconButton.disabled = !activeAccountIconDataUrl ? true : false;
+}
+
+function setPendingAccountIcon(blob: Blob): void {
+    clearPendingAccountIcon();
+    const type = blob.type;
+    if (!clientAccountIconMimeTypes.has(type)) {
+        return;
+    }
+    pendingAccountIcon = { type, blob };
+    pendingAccountIconObjectUrl = URL.createObjectURL(blob);
+    saveAccountIconButton.disabled = false;
+    refreshAccountIconDialog();
+}
+
+function createAvatarElement(large: boolean): HTMLElement {
+    const avatar = document.createElement("span");
+    avatar.className = large ? "account-avatar is-large" : "account-avatar";
+    if (large) {
+        avatar.setAttribute("aria-hidden", "true");
+    }
+
+    const fallback = document.createElement("span");
+    fallback.className = "avatar-initials";
+    fallback.setAttribute("aria-hidden", "true");
+    fallback.textContent = large ? "" : initialsFor(currentUserName);
+    avatar.append(fallback);
+    return avatar;
+}
+
+function refreshAccountIconDialog(): void {
+    const previewUrl = pendingAccountIcon?.blob && pendingAccountIconObjectUrl
+        ? pendingAccountIconObjectUrl
+        : activeAccountIconDataUrl;
+
+    accountIconPreview.replaceChildren();
+    if (previewUrl) {
+        const image = document.createElement("img");
+        image.src = previewUrl;
+        image.alt = "アイコンのプレビュー";
+        const wrapper = createAvatarElement(true);
+        wrapper.append(image);
+        image.remove();
+        wrapper.prepend(image);
+        accountIconPreview.append(wrapper);
+    } else {
+        accountIconPreview.append(createAvatarElement(true));
+    }
+
+    removeAccountIconButton.disabled = !activeAccountIconDataUrl;
+    saveAccountIconButton.disabled = !pendingAccountIcon;
+
+    if (pendingAccountIcon) {
+        accountIconMessage.textContent = "選択した画像はこのまま保存できます。まだ送信していません。";
+    } else if (activeAccountIconDataUrl) {
+        accountIconMessage.textContent = "現在のアイコンが保存されています。別の画像を選ぶまで変更されません。";
+    } else {
+        accountIconMessage.textContent = "アイコンはまだありません。画像を選ぶとプレビューを確認できます。";
+    }
+}
+
+function openAccountIconDialog(): void {
+    clearPendingAccountIcon();
+    accountIconFileInput.value = "";
+    refreshAccountIconDialog();
+    if (!accountIconDialog.open) {
+        accountIconDialog.showModal();
+        accountIconFileInput.focus();
+    }
+}
+
+async function readBlobAsDataUrl(blob: Blob): Promise<string> {
+    return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.addEventListener("load", () => resolve(String(reader.result ?? "")));
+        reader.addEventListener("error", () => reject(reader.error ?? new Error("Could not read image")));
+        reader.readAsDataURL(blob);
+    });
+}
+
+async function loadIconBitmap(file: File): Promise<ImageBitmap> {
+    try {
+        return await createImageBitmap(file, { imageOrientation: "from-image", resizeQuality: "high" });
+    } catch {
+        return await createImageBitmap(file);
+    }
+}
+
+function iconSizeCandidates(originalSide: number): number[] {
+    let size = Math.min(256, originalSide);
+    let last = size;
+    const sizes = [size];
+
+    while (last > 96) {
+        const next = Math.max(96, Math.round(size * 0.7));
+        if (next >= last) {
+            break;
+        }
+        sizes.push(next);
+        size = next;
+        last = next;
+    }
+
+    return sizes;
+}
+
+function drawIconSquare(canvas: HTMLCanvasElement, bitmap: ImageBitmap, size: number, opaque: boolean): CanvasRenderingContext2D | null {
+    canvas.width = size;
+    canvas.height = size;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) {
+        return null;
+    }
+
+    context.clearRect(0, 0, size, size);
+    if (opaque) {
+        context.fillStyle = "#fffdf6";
+        context.fillRect(0, 0, size, size);
+    }
+
+    const side = Math.min(bitmap.width, bitmap.height);
+    const x = Math.floor((bitmap.width - side) / 2);
+    const y = Math.floor((bitmap.height - side) / 2);
+    context.drawImage(bitmap, x, y, side, side, 0, 0, size, size);
+    return context;
+}
+
+function canvasHasTransparency(context: CanvasRenderingContext2D, size: number): boolean {
+    const pixels = context.getImageData(0, 0, size, size).data;
+    for (let index = 3; index < pixels.length; index += 4) {
+        if ((pixels[index] ?? 255) < 250) {
+            return true;
+        }
+    }
+    return false;
+}
+
+async function convertCanvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob | null> {
+    try {
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+        return blob ? new Blob([blob], { type }) : null;
+    } catch {
+        return null;
+    }
+}
+
+async function prepareAccountIcon(file: File): Promise<Blob> {
+    if (!clientAccountIconMimeTypes.has(file.type)) {
+        throw new UserFacingError("JPEG・PNG・WebPの画像を選んでください。");
+    }
+    if (file.size > maxSelectedIconBytes) {
+        throw new UserFacingError("画像が大きすぎます。容量の小さい画像を選んでください。");
+    }
+
+    let bitmap: ImageBitmap;
+    try {
+        bitmap = await loadIconBitmap(file);
+    } catch {
+        throw new UserFacingError("画像を読み込めませんでした。別の画像を試してください。");
+    }
+
+    const sourceSide = Math.min(bitmap.width, bitmap.height);
+    if (sourceSide <= 0) {
+        bitmap.close();
+        throw new UserFacingError("画像の形を認識できませんでした。別の画像を選んでください。");
+    }
+
+    const canvas = document.createElement("canvas");
+    let transparent = false;
+    for (const size of iconSizeCandidates(sourceSide)) {
+        const context = drawIconSquare(canvas, bitmap, size, false);
+        if (!context) {
+            break;
+        }
+        transparent ||= canvasHasTransparency(context, size);
+
+        const formats = transparent ? ["image/webp", "image/png"] : ["image/webp", "image/jpeg", "image/png"];
+        for (const type of formats) {
+            const qualities = type === "image/png" ? [undefined] : [0.86, 0.76, 0.66];
+            for (const quality of qualities) {
+                if (type === "image/jpeg") {
+                    if (!drawIconSquare(canvas, bitmap, size, true)) {
+                        continue;
+                    }
+                } else if (canvas.width !== size || canvas.height !== size) {
+                    if (!drawIconSquare(canvas, bitmap, size, false)) {
+                        continue;
+                    }
+                }
+
+                const encoded = await convertCanvasToBlob(canvas, type, quality);
+                if (encoded && encoded.size <= maxEncodedIconBytes && clientAccountIconMimeTypes.has(encoded.type)) {
+                    bitmap.close();
+                    return encoded;
+                }
+            }
+        }
+    }
+
+    bitmap.close();
+    throw new UserFacingError("画像をアイコンにできませんでした。別の画像を試してください。");
+}
+
+async function uploadPendingAccountIcon(): Promise<{ type: string; dataUrl: string }> {
+    const pending = pendingAccountIcon;
+    if (!pending) {
+        throw new UserFacingError("保存する画像が選ばれていません。");
+    }
+
+    await requestJson<{ success: boolean; type: string }>("/api/account/icon", {
+        method: "PUT",
+        body: pending.blob,
+        headers: { "Content-Type": pending.type },
+    });
+
+    const dataUrl = await readBlobAsDataUrl(pending.blob);
+    return { type: pending.type, dataUrl };
+}
+
+async function removeSavedAccountIcon(): Promise<void> {
+    await requestJson<{ success: boolean }>("/api/account/icon", { method: "DELETE" });
+}
+
+function clearAccountMenuPosition(): void {
+    accountMenuDialog.style.top = "";
+    accountMenuDialog.style.right = "";
+    accountMenuDialog.style.bottom = "";
+    accountMenuDialog.style.left = "";
+    accountMenuDialog.style.width = "";
+}
+
+function positionAccountMenu(): void {
+    if (compactLayout.matches) {
+        clearAccountMenuPosition();
+        return;
+    }
+
+    const trigger = accountMenuButton.getBoundingClientRect();
+    const margin = 10;
+    const gap = 8;
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const width = Math.min(320, Math.max(260, viewportWidth - margin * 2));
+    const measuredHeight = Math.max(accountMenuDialog.offsetHeight, 240);
+    const left = Math.max(margin, Math.min(trigger.right - width, viewportWidth - width - margin));
+    let top = trigger.bottom + gap;
+    if (top + measuredHeight > viewportHeight - margin) {
+        top = Math.max(margin, viewportHeight - measuredHeight - margin);
+    }
+
+    accountMenuDialog.style.inset = "auto";
+    accountMenuDialog.style.top = `${Math.round(top)}px`;
+    accountMenuDialog.style.left = `${Math.round(left)}px`;
+    accountMenuDialog.style.width = `${width}px`;
+}
+
+function resetAccountMenuPresentation(focusTrigger: boolean): void {
+    accountMenuOpen = false;
+    accountMenuButton.setAttribute("aria-expanded", "false");
+    clearAccountMenuPosition();
+    if (focusTrigger && document.body.classList.contains("is-authenticated")) {
+        accountMenuButton.focus();
+    }
+}
+
+function closeAccountMenu(suppressToggleSoon = false): void {
+    if (!accountMenuDialog.open) {
+        return;
+    }
+    if (suppressToggleSoon) {
+        ignoreAccountMenuToggleUntil = performance.now() + 350;
+    }
+    accountMenuDialog.close();
+}
+
+function openAccountMenu(): void {
+    if (accountMenuDialog.open) {
+        return;
+    }
+    positionAccountMenu();
+    accountMenuDialog.showModal();
+    accountMenuOpen = true;
+    accountMenuButton.setAttribute("aria-expanded", "true");
+    requestAnimationFrame(() => positionAccountMenu());
+    const firstItem = accountMenuDialog.querySelector<HTMLElement>(".account-menu-action");
+    firstItem?.focus();
+}
+
 function showSignIn(message = ""): void {
     document.body.classList.remove("is-authenticated");
+    closeAccountMenu(true);
+    if (accountIconDialog.open) {
+        accountIconDialog.close();
+    }
     showAuthPage(authPageFromHash());
     userBar.hidden = true;
     pageBoard.hidden = true;
     cardTableView.hidden = true;
-    boardSwipeHint.hidden = true;
+    columnNav.hidden = true;
+    board.removeAttribute("data-active-column");
+    updateColumnIndicator();
     pageBoard.querySelectorAll<HTMLElement>("section[data-status]").forEach((section) => {
         section.hidden = true;
     });
+    resetAccountIdentity();
     setAppMessage("");
     setAuthMessage(message);
 }
@@ -857,13 +1348,121 @@ function createCard(id: string, title: string, tags: string[], status: CardStatu
     return card;
 }
 
+const tableFilterPreferenceKey = "medikan.table-filters-open";
+
+function storedTableFilterOpen(): boolean | null {
+    try {
+        const value = localStorage.getItem(tableFilterPreferenceKey);
+        if (value === "true") {
+            return true;
+        }
+        if (value === "false") {
+            return false;
+        }
+    } catch {
+        // The filters remain usable when storage is blocked by browser settings.
+    }
+    return null;
+}
+
+function rememberTableFilterOpen(open: boolean): void {
+    try {
+        localStorage.setItem(tableFilterPreferenceKey, String(open));
+    } catch {
+        // Preference storage is optional.
+    }
+}
+
+function applyTableFilterOpen(open: boolean): void {
+    tableFilterOpen = open;
+    tableFilterContainer.dataset.open = String(open);
+    tableFilterToggle.setAttribute("aria-expanded", String(open));
+    if (open) {
+        tableFilterPanel.removeAttribute("inert");
+    } else {
+        tableFilterPanel.setAttribute("inert", "");
+    }
+}
+
+function initializeTableFilterOpenState(): void {
+    const stored = storedTableFilterOpen();
+    applyTableFilterOpen(stored ?? !compactLayout.matches);
+}
+
+function activeFilterSummary(status: string, search: string, tags: string[]): string {
+    const parts: string[] = [];
+    if (status && isSupportedColumnStatus(status)) {
+        parts.push(`状態: ${cardStatusLabels[status]}`);
+    }
+    if (search) {
+        const short = search.length > 24 ? `${search.slice(0, 23)}…` : search;
+        parts.push(`検索: ${short}`);
+    }
+    if (tags.length > 0) {
+        parts.push(`タグ: ${tags.join("・")}`);
+    }
+    return parts.join(" / ");
+}
+
+function updateFilterSummary(hasActiveFilters: boolean, summary: string): void {
+    tableFilterSummary.hidden = !summary;
+    tableFilterSummary.textContent = summary;
+    tableFilterSummary.dataset.active = String(hasActiveFilters);
+    clearTableFiltersButton.hidden = !hasActiveFilters;
+}
+
+function columnDeltaToDirection(delta: number): "left" | "right" {
+    return delta > 0 ? "right" : "left";
+}
+
+function setActiveColumnIndex(index: number): void {
+    const status = cardStatusOrder[index];
+    if (!status) {
+        throw new Error("The requested kanban column does not exist.");
+    }
+
+    const currentIndex = cardStatusOrder.indexOf(columnNavActiveStatus);
+    setActiveColumn(status, compactLayout.matches && index !== currentIndex ? columnDeltaToDirection(index - currentIndex) : "none");
+}
+
+function moveAdjacentColumn(delta: number): void {
+    const currentIndex = cardStatusOrder.indexOf(columnNavActiveStatus);
+    if (currentIndex < 0) {
+        setActiveColumnIndex(0);
+        return;
+    }
+    const targetIndex = Math.max(0, Math.min(cardStatusOrder.length - 1, currentIndex + delta));
+    setActiveColumnIndex(targetIndex);
+}
+
+function announceColumnNavigationOnce(): void {
+    if (!compactLayout.matches || !columnNavigationVisible()) {
+        return;
+    }
+    try {
+        if (sessionStorage.getItem("medikan.column-nav-hint") === "shown") {
+            return;
+        }
+        sessionStorage.setItem("medikan.column-nav-hint", "shown");
+        setAppMessage("列は左右のスワイプ、または下のボタンで切り替えられます。");
+    } catch {
+        // The first-use notice is optional when storage is unavailable.
+    }
+}
+
 function renderCardTable(): void {
     const status = cardTableStatusFilter.value;
-    const search = cardTableSearch.value.trim().toLocaleLowerCase();
+    const rawSearch = cardTableSearch.value.trim();
+    const search = rawSearch.toLocaleLowerCase();
     const selectedTags = Array.from(
         cardTableTagFilters.querySelectorAll<HTMLInputElement>('input[name="filter-tag"]:checked'),
         (checkbox) => checkbox.value,
     );
+    const isActiveStatus = isSupportedColumnStatus(status);
+    const hasActiveFilters = (isActiveStatus && Boolean(status)) || rawSearch.length > 0 || selectedTags.length > 0;
+
+    updateFilterSummary(hasActiveFilters, activeFilterSummary(isActiveStatus ? status : "", rawSearch, selectedTags));
+
     const filteredCards = currentCards.filter((card) => {
         const matchesStatus = !status || card.status === status;
         const matchesTitle = !search || card.title.toLocaleLowerCase().includes(search);
@@ -992,18 +1591,34 @@ async function loadBoard(): Promise<void> {
     newAccountPanel.hidden = true;
     recoveryCodeScreen.hidden = true;
     pageBoard.hidden = false;
-    boardSwipeHint.hidden = false;
     userBar.hidden = false;
     document.body.classList.add("is-authenticated");
-    userName.textContent = result.user.name;
+
+    if (accountMenuDialog.open) {
+        accountMenuDialog.close();
+    }
+    if (accountIconDialog.open) {
+        accountIconDialog.close();
+    }
+    accountMenuOpen = false;
+    accountMenuButton.setAttribute("aria-expanded", "false");
+    clearAccountMenuPosition();
+
+    applyAccountIdentity(result.user);
     newAccountMessage.textContent = "";
-    setAuthMessage("");
     if (location.hash) {
         history.replaceState(null, "", `${location.pathname}${location.search}`);
     }
+    setAuthMessage("");
     setAppMessage("");
+
+    columnNavActiveStatus = preferredInitialColumn();
+    board.dataset.activeColumn = columnNavActiveStatus;
+    updateColumnIndicator();
+    initializeTableFilterOpenState();
     setBoardView("kanban");
     renderBoardCards(result.cards);
+    announceColumnNavigationOnce();
 }
 
 async function checkAuthentication(): Promise<void> {
@@ -1152,6 +1767,12 @@ function closeAddCardForm(form: HTMLFormElement): void {
 }
 
 pageBoard.addEventListener("click", (event: MouseEvent) => {
+    if (performance.now() < ignoreBoardClickUntil) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+    }
+
     const target = event.target;
     if (!(target instanceof Element)) {
         return;
@@ -1234,11 +1855,7 @@ pageBoard.addEventListener("change", (event: Event) => {
     destination.insertBefore(card, addArea);
     void saveCardOrder().then(() => {
         setAppMessage("");
-        destination.scrollIntoView({
-            behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
-            block: "nearest",
-            inline: "start",
-        });
+        setActiveColumn(destinationStatus, "none");
     }).catch(async (error: unknown) => {
         setAppMessage(getUserMessage(error, "カードの移動を保存できませんでした。もう一度お試しください。"), "error");
         await loadBoard().catch((reloadError: unknown) => {
@@ -1429,9 +2046,8 @@ passkeyLogin.addEventListener("click", async () => {
     }
 });
 
-viewSwitcher.addEventListener("click", () => {
-    setBoardView(pageBoard.hidden ? "kanban" : "table");
-});
+viewKanbanButton.addEventListener("click", () => setBoardView("kanban"));
+viewTableButton.addEventListener("click", () => setBoardView("table"));
 
 cardTableRows.addEventListener("click", (event: MouseEvent) => {
     const target = event.target;
@@ -2079,7 +2695,6 @@ confirmDeleteAccount.addEventListener("click", async () => {
             deleteAccountModal.close();
         }
         currentCards = [];
-        userName.textContent = "";
         deleteAccountStatus.textContent = "";
         showSignIn("アカウントを削除しました。");
     } catch (error) {
@@ -2107,6 +2722,305 @@ deleteAccountModal.addEventListener("close", () => {
     cancelDeleteAccount.disabled = false;
     confirmDeleteAccount.disabled = true;
     confirmDeleteAccount.textContent = "アカウントを完全に削除";
+});
+
+manageAccountIconButton.addEventListener("click", () => {
+    if (document.body.classList.contains("is-authenticated")) {
+        openAccountIconDialog();
+    }
+});
+
+accountIconFileInput.addEventListener("change", async () => {
+    const file = accountIconFileInput.files?.[0];
+    if (!file) {
+        clearPendingAccountIcon();
+        refreshAccountIconDialog();
+        return;
+    }
+
+    accountIconProcessing = true;
+    saveAccountIconButton.disabled = true;
+    removeAccountIconButton.disabled = !activeAccountIconDataUrl;
+    accountIconMessage.textContent = "画像を整えています…";
+
+    try {
+        const processed = await prepareAccountIcon(file);
+        setPendingAccountIcon(processed);
+    } catch (error) {
+        clearPendingAccountIcon();
+        refreshAccountIconDialog();
+        accountIconMessage.textContent = getUserMessage(error, "画像をアイコンにできませんでした。別の画像を試してください。");
+        accountIconFileInput.value = "";
+    } finally {
+        accountIconProcessing = false;
+        if (accountIconDialog.open) {
+            refreshAccountIconDialog();
+        }
+    }
+});
+
+saveAccountIconButton.addEventListener("click", async () => {
+    if (accountIconRequestInFlight || accountIconProcessing || !pendingAccountIcon) {
+        return;
+    }
+
+    accountIconRequestInFlight = true;
+    saveAccountIconButton.disabled = true;
+    removeAccountIconButton.disabled = true;
+    accountIconMessage.textContent = "アイコンを保存しています…";
+
+    try {
+        const result = await uploadPendingAccountIcon();
+        activeAccountIconDataUrl = result.dataUrl;
+        renderHeaderAccount();
+        clearPendingAccountIcon();
+        accountIconFileInput.value = "";
+        if (accountIconDialog.open) {
+            refreshAccountIconDialog();
+        }
+        setAppMessage("アイコンを保存しました。");
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+            showSignIn(getUserMessage(error, "ログインし直してから、もう一度お試しください。"));
+            return;
+        }
+        if (accountIconDialog.open) {
+            accountIconMessage.textContent = getUserMessage(
+                error,
+                "アイコンを保存できませんでした。時間をおいて、もう一度お試しください。",
+            );
+        }
+        setAppMessage(getUserMessage(error, "アイコンを保存できませんでした。もう一度お試しください。"), "error");
+        if (accountIconDialog.open) {
+            refreshAccountIconDialog();
+        }
+    } finally {
+        accountIconRequestInFlight = false;
+        if (document.body.classList.contains("is-authenticated") && accountIconDialog.open) {
+            refreshAccountIconDialog();
+        }
+    }
+});
+
+removeAccountIconButton.addEventListener("click", async () => {
+    if (accountIconRequestInFlight || accountIconProcessing || !activeAccountIconDataUrl) {
+        return;
+    }
+
+    accountIconRequestInFlight = true;
+    saveAccountIconButton.disabled = true;
+    removeAccountIconButton.disabled = true;
+    accountIconMessage.textContent = "アイコンを削除しています…";
+
+    try {
+        await removeSavedAccountIcon();
+        clearPendingAccountIcon();
+        activeAccountIconDataUrl = "";
+        renderHeaderAccount();
+        if (accountIconDialog.open) {
+            refreshAccountIconDialog();
+        }
+        setAppMessage("アイコンを削除しました。");
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+            showSignIn(getUserMessage(error, "ログインし直してから、もう一度お試しください。"));
+            return;
+        }
+        if (accountIconDialog.open) {
+            accountIconMessage.textContent = getUserMessage(
+                error,
+                "アイコンを削除できませんでした。時間をおいて、もう一度お試しください。",
+            );
+        }
+        setAppMessage(getUserMessage(error, "アイコンを削除できませんでした。もう一度お試しください。"), "error");
+        if (accountIconDialog.open) {
+            refreshAccountIconDialog();
+        }
+    } finally {
+        accountIconRequestInFlight = false;
+        if (document.body.classList.contains("is-authenticated") && accountIconDialog.open) {
+            refreshAccountIconDialog();
+        }
+    }
+});
+
+closeAccountIconDialogButton.addEventListener("click", () => accountIconDialog.close());
+accountIconDialog.addEventListener("close", () => {
+    clearPendingAccountIcon();
+    accountIconFileInput.value = "";
+});
+
+tableFilterToggle.addEventListener("click", () => {
+    const nextOpen = !tableFilterOpen;
+    applyTableFilterOpen(nextOpen);
+    rememberTableFilterOpen(nextOpen);
+});
+
+columnNav.addEventListener("click", (event: MouseEvent) => {
+    const target = event.target;
+    if (!(target instanceof Element)) {
+        return;
+    }
+
+    const button = target.closest<HTMLButtonElement>("button[data-status]");
+    const status = button?.dataset.status;
+    if (!isSupportedColumnStatus(status)) {
+        return;
+    }
+    setActiveColumn(status, "none");
+});
+
+document.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.defaultPrevented || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) {
+        return;
+    }
+    if (!columnNavigationVisible() || document.querySelector("dialog[open]")) {
+        return;
+    }
+
+    const target = event.target;
+    if (target instanceof HTMLElement && target.closest('input, select, textarea, button, a, [contenteditable="true"]')) {
+        return;
+    }
+
+    event.preventDefault();
+    moveAdjacentColumn(event.key === "ArrowRight" ? 1 : -1);
+});
+
+accountMenuButton.addEventListener("click", () => {
+    if (performance.now() < ignoreAccountMenuToggleUntil) {
+        return;
+    }
+    if (accountMenuDialog.open) {
+        closeAccountMenu();
+    } else {
+        openAccountMenu();
+    }
+});
+
+accountMenuDialog.addEventListener("pointerdown", (event: PointerEvent) => {
+    if (accountMenuOpen && event.target === accountMenuDialog) {
+        closeAccountMenu(true);
+    }
+});
+
+accountMenuDialog.addEventListener("close", () => {
+    resetAccountMenuPresentation(document.body.classList.contains("is-authenticated"));
+});
+
+accountMenuDialog.addEventListener("click", (event: MouseEvent) => {
+    if (suppressAccountMenuActionClick) {
+        return;
+    }
+
+    const target = event.target;
+    if (!(target instanceof Element)) {
+        return;
+    }
+
+    const action = target.closest<HTMLButtonElement>(".account-menu-action");
+    if (!action || !accountMenuDialog.contains(action)) {
+        return;
+    }
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    closeAccountMenu(true);
+    suppressAccountMenuActionClick = true;
+    window.setTimeout(() => {
+        try {
+            action.click();
+        } finally {
+            suppressAccountMenuActionClick = false;
+        }
+    }, 0);
+}, true);
+
+{
+    let activeTouchGesture: {
+        pointerId: number;
+        startX: number;
+        startY: number;
+        axis: "none" | "x" | "y";
+        consumed: boolean;
+    } | null = null;
+
+    const resetTouchGesture = (): void => {
+        activeTouchGesture = null;
+    };
+
+    pageBoard.addEventListener("pointerdown", (event: PointerEvent) => {
+        if (event.pointerType !== "touch" || event.isPrimary === false || !columnNavigationVisible()) {
+            return;
+        }
+        if (document.querySelector("dialog[open]")) {
+            return;
+        }
+
+        const target = event.target;
+        if (target instanceof Element && target.closest('input, select, textarea, button, a, form')) {
+            return;
+        }
+
+        activeTouchGesture = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            axis: "none",
+            consumed: false,
+        };
+    }, { passive: true });
+
+    pageBoard.addEventListener("pointermove", (event: PointerEvent) => {
+        const gesture = activeTouchGesture;
+        if (!gesture || event.pointerId !== gesture.pointerId) {
+            return;
+        }
+
+        const deltaX = event.clientX - gesture.startX;
+        const deltaY = event.clientY - gesture.startY;
+        if (gesture.axis === "none") {
+            if (Math.abs(deltaX) > 12 && Math.abs(deltaX) >= Math.abs(deltaY)) {
+                gesture.axis = "x";
+            } else if (Math.abs(deltaY) > 12) {
+                gesture.axis = "y";
+            }
+            return;
+        }
+
+        if (gesture.axis === "x" && !gesture.consumed && Math.abs(deltaX) >= 46) {
+            moveAdjacentColumn(deltaX < 0 ? 1 : -1);
+            ignoreBoardClickUntil = performance.now() + 300;
+            gesture.consumed = true;
+        }
+    }, { passive: true });
+
+    pageBoard.addEventListener("pointercancel", (event: PointerEvent) => {
+        if (activeTouchGesture?.pointerId === event.pointerId) {
+            resetTouchGesture();
+        }
+    }, { passive: true });
+
+    pageBoard.addEventListener("pointerup", (event: PointerEvent) => {
+        if (activeTouchGesture?.pointerId === event.pointerId) {
+            resetTouchGesture();
+        }
+    }, { passive: true });
+}
+
+const syncResponsiveInterface = (): void => {
+    updateColumnNavigationVisibility();
+    if (accountMenuOpen) {
+        positionAccountMenu();
+    }
+};
+
+window.addEventListener("resize", syncResponsiveInterface);
+compactLayout.addEventListener("change", () => {
+    syncResponsiveInterface();
+    if (document.body.classList.contains("is-authenticated")) {
+        initializeTableFilterOpenState();
+    }
 });
 
 void checkAuthentication();

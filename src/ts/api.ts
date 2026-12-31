@@ -62,6 +62,8 @@ const geminiDecisionsEndpoint = "https://generativelanguage.googleapis.com/v1bet
 const geminiDecisionModel = "gemini-decision-2";
 const maxCsvColumns = 100;
 const maxCsvImportCards = 100;
+const accountIconMimeTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+const maxAccountIconBytes = 1024 * 1024;
 
 interface CsvColumnChoice {
     column: number | null;
@@ -130,6 +132,98 @@ async function readLimitedJson(request: Request, limit: number): Promise<unknown
     } catch {
         return json({ error: "送信内容を確認して、もう一度お試しください。" }, 400);
     }
+}
+
+function normalizeMimeType(value: string | null): string {
+    return (value ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
+function hasImageSignature(mimeType: string, data: Uint8Array): boolean {
+    if (mimeType === "image/jpeg") {
+        return data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+    }
+    if (mimeType === "image/png") {
+        const prefix = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+        return prefix.every((byte, index) => data[index] === byte);
+    }
+    if (mimeType === "image/webp") {
+        const ascii = (bytes: number[]) => String.fromCharCode(...bytes);
+        return data.length >= 12 && ascii([data[0] ?? 0, data[1] ?? 0, data[2] ?? 0, data[3] ?? 0]) === "RIFF" &&
+            ascii([data[8] ?? 0, data[9] ?? 0, data[10] ?? 0, data[11] ?? 0]) === "WEBP";
+    }
+    return false;
+}
+
+async function readAccountIcon(request: Request): Promise<{ type: string; bytes: Uint8Array } | Response> {
+    const contentType = normalizeMimeType(request.headers.get("content-type"));
+    if (!accountIconMimeTypes.has(contentType)) {
+        return json({ error: "画像はJPEG・PNG・WebPの順に選び直してください。" }, 400);
+    }
+
+    const contentLength = request.headers.get("content-length");
+    if (contentLength !== null && Number(contentLength) > maxAccountIconBytes) {
+        return json({ error: "アイコンは1MBより小さくしてから、もう一度お試しください。" }, 413);
+    }
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.byteLength === 0 || bytes.byteLength > maxAccountIconBytes) {
+        return json({ error: "アイコンは1MBより小さくしてから、もう一度お試しください。" }, 413);
+    }
+    if (!hasImageSignature(contentType, bytes)) {
+        return json({ error: "画像として読み込める形ではありません。別の画像を選んでください。" }, 400);
+    }
+
+    return { type: contentType, bytes };
+}
+
+async function getAccountIconData(env: Env, userId: string): Promise<{ type: string; data: string } | null> {
+    const row = await env.DB.prepare(
+        "SELECT mime_type AS mimeType, data FROM account_icons WHERE user_id = ? LIMIT 1",
+    ).bind(userId).first<{ mimeType: unknown; data: unknown }>();
+    if (!row) {
+        return null;
+    }
+
+    const type = typeof row.mimeType === "string" && accountIconMimeTypes.has(row.mimeType)
+        ? row.mimeType
+        : "";
+    const bytes = row.data instanceof Uint8Array
+        ? row.data
+        : Buffer.isBuffer(row.data)
+            ? new Uint8Array(row.data)
+            : null;
+    if (!type || !bytes || !hasImageSignature(type, bytes)) {
+        return null;
+    }
+
+    return { type, data: Buffer.from(bytes).toString("base64") };
+}
+
+async function saveAccountIcon(request: Request, env: Env, userId: string): Promise<Response> {
+    const icon = await readAccountIcon(request);
+    if (icon instanceof Response) {
+        return icon;
+    }
+
+    const updatedAt = new Date().toISOString();
+    await env.DB.prepare(
+        `INSERT INTO account_icons (user_id, mime_type, data, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+             mime_type = excluded.mime_type,
+             data = excluded.data,
+             updated_at = excluded.updated_at`,
+    ).bind(userId, icon.type, icon.bytes, updatedAt).run();
+
+    const stored = await getAccountIconData(env, userId);
+    if (!stored) {
+        return json({ error: "アイコンを保存できませんでした。時間をおいてもう一度お試しください。" }, 500);
+    }
+    return json({ success: true, type: stored.type });
+}
+
+async function removeAccountIcon(env: Env, userId: string): Promise<Response> {
+    await env.DB.prepare("DELETE FROM account_icons WHERE user_id = ?").bind(userId).run();
+    return json({ success: true });
 }
 
 const authCache = new WeakMap<Env, ReturnType<typeof createAuthInstance>>();
@@ -772,8 +866,10 @@ async function getCards(env: Env, user: { id: string; name: string }): Promise<R
         tagsByCard.set(row.cardId, tags);
     }
 
+    const icon = await getAccountIconData(env, user.id);
+
     return json({
-        user,
+        user: { ...user, icon },
         cards: cardRows.results.map((card) => ({ ...card, tags: tagsByCard.get(card.id) ?? [] })),
     });
 }
@@ -1252,6 +1348,23 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
             return json({ error: "削除の確認が完了していません。画面を再読み込みして、もう一度お試しください。" }, 400);
         }
         return deleteAccount(env, user.id);
+    }
+
+    if (url.pathname === "/api/account/icon") {
+        if (request.method === "PUT") {
+            const user = await getSessionUser(request, env);
+            if (user instanceof Response) {
+                return user;
+            }
+            return saveAccountIcon(request, env, user.id);
+        }
+        if (request.method === "DELETE") {
+            const user = await getSessionUser(request, env);
+            if (user instanceof Response) {
+                return user;
+            }
+            return removeAccountIcon(env, user.id);
+        }
     }
 
     if (url.pathname === "/api/cards" && (request.method === "GET" || request.method === "POST")) {
