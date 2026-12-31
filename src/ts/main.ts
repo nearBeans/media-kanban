@@ -25,9 +25,17 @@ const csvFileInput = document.querySelector<HTMLInputElement>("#csv-file");
 const csvColumnMapping = document.querySelector<HTMLElement>("#csv-column-mapping");
 const csvImportMessage = document.querySelector<HTMLElement>("#csv-import-message");
 const csvPreview = document.querySelector<HTMLElement>("#csv-preview");
-const analyzeCsvColumnsButton = document.querySelector<HTMLButtonElement>("#analyze-csv-columns");
 const submitCsvImportButton = document.querySelector<HTMLButtonElement>("#submit-csv-import");
 const closeCsvImportButton = document.querySelector<HTMLButtonElement>("#close-csv-import");
+const signOutDialog = document.querySelector<HTMLDialogElement>("#sign-out-dialog");
+const cancelSignOutButton = document.querySelector<HTMLButtonElement>("#cancel-sign-out");
+const confirmSignOutButton = document.querySelector<HTMLButtonElement>("#confirm-sign-out");
+const deleteAccountButton = document.querySelector<HTMLButtonElement>("#delete-account");
+const deleteAccountDialog = document.querySelector<HTMLDialogElement>("#delete-account-dialog");
+const deleteAccountAcknowledge = document.querySelector<HTMLInputElement>("#delete-account-acknowledge");
+const deleteAccountMessage = document.querySelector<HTMLElement>("#delete-account-message");
+const cancelDeleteAccountButton = document.querySelector<HTMLButtonElement>("#cancel-delete-account");
+const confirmDeleteAccountButton = document.querySelector<HTMLButtonElement>("#confirm-delete-account");
 const tableView = document.querySelector<HTMLElement>("#table-view");
 const tableStatusFilter = document.querySelector<HTMLSelectElement>("#table-status-filter");
 const tableSearch = document.querySelector<HTMLInputElement>("#table-search");
@@ -59,7 +67,7 @@ const closeRecoveryDialogButton = document.querySelector<HTMLButtonElement>("#cl
 const recoveryEmailConfirmedDialog = document.querySelector<HTMLDialogElement>("#recovery-email-confirmed-dialog");
 const recoveryEmailConfirmedMessage = document.querySelector<HTMLElement>("#recovery-email-confirmed-message");
 const closeRecoveryEmailConfirmedButton = document.querySelector<HTMLButtonElement>("#close-recovery-email-confirmed");
-const appMessage = document.querySelector<HTMLElement>("#app-message");
+const appToast = document.querySelector<HTMLElement>("#app-toast");
 const mobileBoardHint = document.querySelector<HTMLElement>(".mobile-board-hint");
 let draggedCard: HTMLElement | null = null;
 let dropSection: HTMLElement | null = null;
@@ -136,6 +144,8 @@ let csvImportRows: CsvImportRow[] = [];
 let isAnalyzingCsv = false;
 let isImportingCsv = false;
 let csvLoadGeneration = 0;
+let appMessageTimer: number | undefined;
+let appMessageHideTimer: number | undefined;
 
 if (!board || !authPanel || !authMessage || !recoveryRequestPanel || !recoveryRequestMessage ||
     !signupPanel || !signupMessage || !signupLink || !registrationForm || !recoveryCodePanel ||
@@ -149,10 +159,13 @@ if (!board || !authPanel || !authMessage || !recoveryRequestPanel || !recoveryRe
     !confirmDeleteCardButton || !cancelDeleteCardButton || !closeCardEditorButton ||
     !recoveryDialogMessage || !recoveryEmailStatus || !recoveryEmailForm ||
     !confirmRecoveryEmailButton || !closeRecoveryDialogButton || !recoveryEmailConfirmedDialog ||
-    !recoveryEmailConfirmedMessage || !closeRecoveryEmailConfirmedButton || !appMessage || !mobileBoardHint ||
+    !recoveryEmailConfirmedMessage || !closeRecoveryEmailConfirmedButton || !appToast || !mobileBoardHint ||
     !exportCsvButton || !openCsvImportButton || !csvImportDialog || !csvFileInput ||
-    !csvColumnMapping || !csvImportMessage || !csvPreview || !analyzeCsvColumnsButton ||
-    !submitCsvImportButton || !closeCsvImportButton) {
+    !csvColumnMapping || !csvImportMessage || !csvPreview ||
+    !submitCsvImportButton || !closeCsvImportButton ||
+    !signOutDialog || !cancelSignOutButton || !confirmSignOutButton ||
+    !deleteAccountButton || !deleteAccountDialog || !deleteAccountAcknowledge ||
+    !deleteAccountMessage || !cancelDeleteAccountButton || !confirmDeleteAccountButton) {
     throw new Error("The application is missing required page elements.");
 }
 const pageBoard = board;
@@ -203,16 +216,24 @@ const dismissRecoveryDialogButton = closeRecoveryDialogButton;
 const emailConfirmedDialog = recoveryEmailConfirmedDialog;
 const emailConfirmedMessage = recoveryEmailConfirmedMessage;
 const dismissEmailConfirmedButton = closeRecoveryEmailConfirmedButton;
-const appStatus = appMessage;
+const toastRegion = appToast;
 const boardSwipeHint = mobileBoardHint;
 const importDialog = csvImportDialog;
 const importFileInput = csvFileInput;
 const importColumnMapping = csvColumnMapping;
 const importMessage = csvImportMessage;
 const importPreview = csvPreview;
-const analyzeColumnsButton = analyzeCsvColumnsButton;
 const submitImportButton = submitCsvImportButton;
 const dismissImportButton = closeCsvImportButton;
+const signOutModal = signOutDialog;
+const cancelSignOut = cancelSignOutButton;
+const confirmSignOut = confirmSignOutButton;
+const deleteAccountAction = deleteAccountButton;
+const deleteAccountModal = deleteAccountDialog;
+const deleteAccountCheckbox = deleteAccountAcknowledge;
+const deleteAccountStatus = deleteAccountMessage;
+const cancelDeleteAccount = cancelDeleteAccountButton;
+const confirmDeleteAccount = confirmDeleteAccountButton;
 let requestedRecoveryEmail = "";
 let pendingRecoveryEmailToken = new URL(location.href).searchParams.get("verify-recovery-email");
 if (pendingRecoveryEmailToken) {
@@ -502,7 +523,6 @@ function mapCsvRecords(): void {
     renderCsvPreview();
     const hasRows = csvImportRows.length > 0;
     submitImportButton.disabled = !hasRows || isImportingCsv;
-    analyzeColumnsButton.disabled = csvHeaders.length === 0 || isAnalyzingCsv;
     importMessage.textContent = hasRows
         ? `${csvImportRows.length}件をプレビュー中です。列と各行の状態・タグを確認してからインポートしてください。`
         : "タイトルが空のデータ行はありません。";
@@ -680,8 +700,6 @@ async function analyzeCsvColumns(): Promise<void> {
     }
     const generation = csvLoadGeneration;
     isAnalyzingCsv = true;
-    analyzeColumnsButton.disabled = true;
-    analyzeColumnsButton.textContent = "列を自動判定しています…";
     importMessage.textContent = "列を自動判定しています…";
     try {
         const headers = csvHeaders.map((header, index) =>
@@ -715,8 +733,6 @@ async function analyzeCsvColumns(): Promise<void> {
     } finally {
         if (generation === csvLoadGeneration) {
             isAnalyzingCsv = false;
-            analyzeColumnsButton.disabled = csvHeaders.length === 0;
-            analyzeColumnsButton.textContent = "列を自動判定";
         }
     }
 }
@@ -725,8 +741,26 @@ function setAuthMessage(message: string): void {
     liveAuthMessage.textContent = message;
 }
 
-function setAppMessage(message: string): void {
-    appStatus.textContent = message;
+function setAppMessage(message: string, tone: "info" | "error" = "info"): void {
+    window.clearTimeout(appMessageTimer);
+    window.clearTimeout(appMessageHideTimer);
+    if (!message) {
+        toastRegion.classList.remove("is-visible");
+        appMessageHideTimer = window.setTimeout(() => {
+            toastRegion.hidden = true;
+            toastRegion.textContent = "";
+        }, 180);
+        return;
+    }
+    toastRegion.hidden = false;
+    toastRegion.textContent = message;
+    toastRegion.dataset.tone = tone;
+    toastRegion.classList.remove("is-visible");
+    void toastRegion.offsetWidth;
+    toastRegion.classList.add("is-visible");
+    appMessageTimer = window.setTimeout(() => {
+        setAppMessage("");
+    }, 5200);
 }
 
 function setBoardView(view: BoardView): void {
@@ -774,6 +808,7 @@ function navigateAuthPage(page: AuthPage): void {
 }
 
 function showSignIn(message = ""): void {
+    document.body.classList.remove("is-authenticated");
     showAuthPage(authPageFromHash());
     userBar.hidden = true;
     pageBoard.hidden = true;
@@ -782,6 +817,7 @@ function showSignIn(message = ""): void {
     pageBoard.querySelectorAll<HTMLElement>("section[data-status]").forEach((section) => {
         section.hidden = true;
     });
+    setAppMessage("");
     setAuthMessage(message);
 }
 
@@ -891,7 +927,7 @@ function renderCardTable(): void {
 function openCardEditor(cardId: string): void {
     const card = currentCards.find((item) => item.id === cardId);
     if (!card) {
-        setAppMessage("編集する作品が見つかりません。ボードを再読み込みしてください。");
+        setAppMessage("編集する作品が見つかりません。ボードを再読み込みしてください。", "error");
         return;
     }
 
@@ -958,6 +994,7 @@ async function loadBoard(): Promise<void> {
     pageBoard.hidden = false;
     boardSwipeHint.hidden = false;
     userBar.hidden = false;
+    document.body.classList.add("is-authenticated");
     userName.textContent = result.user.name;
     newAccountMessage.textContent = "";
     setAuthMessage("");
@@ -1203,7 +1240,7 @@ pageBoard.addEventListener("change", (event: Event) => {
             inline: "start",
         });
     }).catch(async (error: unknown) => {
-        setAppMessage(getUserMessage(error, "カードの移動を保存できませんでした。もう一度お試しください。"));
+        setAppMessage(getUserMessage(error, "カードの移動を保存できませんでした。もう一度お試しください。"), "error");
         await loadBoard().catch((reloadError: unknown) => {
             if (reloadError instanceof ApiError && reloadError.status === 401) {
                 showSignIn();
@@ -1265,7 +1302,7 @@ pageBoard.addEventListener("submit", async (event: SubmitEvent) => {
         renderCardTable();
         closeAddCardForm(target);
     } catch (error) {
-        setAppMessage(getUserMessage(error, "カードを保存できませんでした。もう一度お試しください。"));
+        setAppMessage(getUserMessage(error, "カードを保存できませんでした。もう一度お試しください。"), "error");
     } finally {
         if (submitButton) {
             submitButton.disabled = false;
@@ -1352,7 +1389,7 @@ pageBoard.addEventListener("drop", (event: DragEvent) => {
     const insertionPoint = dropBefore?.parentElement === dropSection ? dropBefore : addArea;
     dropSection.insertBefore(draggedCard, insertionPoint ?? null);
     void saveCardOrder().catch(async (error: unknown) => {
-        setAppMessage(getUserMessage(error, "カードの並び順を保存できませんでした。もう一度お試しください。"));
+        setAppMessage(getUserMessage(error, "カードの並び順を保存できませんでした。もう一度お試しください。"), "error");
         await loadBoard().catch((reloadError: unknown) => {
             if (reloadError instanceof ApiError && reloadError.status === 401) {
                 showSignIn();
@@ -1602,9 +1639,7 @@ openCsvImportButton.addEventListener("click", () => {
     importColumnMapping.replaceChildren();
     importColumnMapping.hidden = true;
     importPreview.replaceChildren();
-    importMessage.textContent = "ファイルを選ぶと、列の対応付けとプレビューが表示されます。「列を自動判定」で列の自動推定ができます。";
-    analyzeColumnsButton.disabled = true;
-    analyzeColumnsButton.textContent = "列を自動判定";
+    importMessage.textContent = "ファイルを選ぶと、列の対応付けを自動で判定し、プレビューを表示します。";
     submitImportButton.disabled = true;
     importDialog.showModal();
 });
@@ -1619,8 +1654,6 @@ importFileInput.addEventListener("change", async () => {
     importColumnMapping.replaceChildren();
     importColumnMapping.hidden = true;
     importPreview.replaceChildren();
-    analyzeColumnsButton.disabled = true;
-    analyzeColumnsButton.textContent = "列を自動判定";
     submitImportButton.disabled = true;
     if (!file) {
         return;
@@ -1640,7 +1673,7 @@ importFileInput.addEventListener("change", async () => {
         csvRecords = records.slice(1);
         buildCsvColumnMapping();
         mapCsvRecords();
-        analyzeColumnsButton.disabled = false;
+        void analyzeCsvColumns();
     } catch (error) {
         if (generation !== csvLoadGeneration) {
             return;
@@ -1651,7 +1684,6 @@ importFileInput.addEventListener("change", async () => {
         importColumnMapping.replaceChildren();
         importColumnMapping.hidden = true;
         importPreview.replaceChildren();
-        analyzeColumnsButton.disabled = true;
         submitImportButton.disabled = true;
         importMessage.textContent = getUserMessage(error, "CSVを読み込めませんでした。ファイルの内容を確認してください。");
     }
@@ -1659,10 +1691,6 @@ importFileInput.addEventListener("change", async () => {
 
 importColumnMapping.addEventListener("change", () => {
     mapCsvRecords();
-});
-
-analyzeColumnsButton.addEventListener("click", () => {
-    void analyzeCsvColumns();
 });
 
 importPreview.addEventListener("change", (event) => {
@@ -1689,7 +1717,6 @@ submitImportButton.addEventListener("click", async () => {
     }
     isImportingCsv = true;
     submitImportButton.disabled = true;
-    analyzeColumnsButton.disabled = true;
     importMessage.textContent = "カードを保存しています…";
     try {
         const result = await requestJson<{ imported: number; skipped: number }>("/api/cards/import", {
@@ -1703,8 +1730,7 @@ submitImportButton.addEventListener("click", async () => {
         importMessage.textContent = getUserMessage(error, "カードをインポートできませんでした。もう一度お試しください。");
     } finally {
         isImportingCsv = false;
-        analyzeColumnsButton.disabled = csvHeaders.length === 0 || isAnalyzingCsv;
-        submitImportButton.disabled = csvImportRows.length === 0;
+        submitImportButton.disabled = csvImportRows.length === 0 || isImportingCsv;
     }
 });
 
@@ -1956,20 +1982,131 @@ setupForm.addEventListener("submit", async (event: SubmitEvent) => {
     }
 });
 
-logOutButton.addEventListener("click", async () => {
-    logOutButton.disabled = true;
+toastRegion.addEventListener("click", () => setAppMessage(""));
+
+logOutButton.addEventListener("click", () => {
+    if (!signOutModal.open) {
+        signOutModal.showModal();
+        cancelSignOut.focus();
+    }
+});
+
+cancelSignOut.addEventListener("click", () => signOutModal.close());
+
+confirmSignOut.addEventListener("click", async () => {
+    if (confirmSignOut.disabled) {
+        return;
+    }
+    confirmSignOut.disabled = true;
+    cancelSignOut.disabled = true;
+    confirmSignOut.textContent = "ログアウトしています…";
     try {
         const result = await authClient.signOut();
         if (result.error) {
             console.error("Sign out failed.", result.error);
             throw new UserFacingError("ログアウトできませんでした。もう一度お試しください。");
         }
+        if (signOutModal.open) {
+            signOutModal.close();
+        }
         showSignIn("ログアウトしました。");
     } catch (error) {
-        setAppMessage(getUserMessage(error, "ログアウトできませんでした。もう一度お試しください。"));
+        if (signOutModal.open) {
+            signOutModal.close();
+        }
+        setAppMessage(getUserMessage(error, "ログアウトできませんでした。もう一度お試しください。"), "error");
     } finally {
-        logOutButton.disabled = false;
+        confirmSignOut.disabled = false;
+        cancelSignOut.disabled = false;
+        confirmSignOut.textContent = "ログアウト";
     }
+});
+
+signOutModal.addEventListener("close", () => {
+    if (confirmSignOut.disabled) {
+        return;
+    }
+    cancelSignOut.disabled = false;
+    confirmSignOut.textContent = "ログアウト";
+});
+
+deleteAccountAction.addEventListener("click", () => {
+    deleteAccountCheckbox.checked = false;
+    deleteAccountCheckbox.disabled = false;
+    cancelDeleteAccount.disabled = false;
+    confirmDeleteAccount.disabled = true;
+    confirmDeleteAccount.textContent = "アカウントを完全に削除";
+    deleteAccountStatus.textContent = "";
+    if (!deleteAccountModal.open) {
+        deleteAccountModal.showModal();
+        deleteAccountCheckbox.focus();
+    }
+});
+
+deleteAccountCheckbox.addEventListener("change", () => {
+    if (confirmDeleteAccount.dataset.busy === "true") {
+        return;
+    }
+    confirmDeleteAccount.disabled = !deleteAccountCheckbox.checked;
+    if (!deleteAccountCheckbox.checked) {
+        deleteAccountStatus.textContent = "";
+    }
+});
+
+cancelDeleteAccount.addEventListener("click", () => deleteAccountModal.close());
+
+confirmDeleteAccount.addEventListener("click", async () => {
+    if (confirmDeleteAccount.disabled || !deleteAccountCheckbox.checked) {
+        return;
+    }
+    confirmDeleteAccount.dataset.busy = "true";
+    deleteAccountCheckbox.disabled = true;
+    cancelDeleteAccount.disabled = true;
+    confirmDeleteAccount.disabled = true;
+    confirmDeleteAccount.textContent = "削除しています…";
+    deleteAccountStatus.textContent = "アカウントを削除しています…";
+    try {
+        await requestJson<{ success: boolean }>("/api/account", {
+            method: "DELETE",
+            body: JSON.stringify({ confirmation: "delete" }),
+        });
+        try {
+            await authClient.signOut();
+        } catch (error) {
+            console.error("Sign out after account deletion failed.", error);
+        }
+        if (deleteAccountModal.open) {
+            deleteAccountModal.close();
+        }
+        currentCards = [];
+        userName.textContent = "";
+        deleteAccountStatus.textContent = "";
+        showSignIn("アカウントを削除しました。");
+    } catch (error) {
+        deleteAccountStatus.textContent = getUserMessage(
+            error,
+            "アカウントを削除できませんでした。時間をおいて、もう一度お試しください。",
+        );
+    } finally {
+        deleteAccountCheckbox.disabled = false;
+        cancelDeleteAccount.disabled = false;
+        confirmDeleteAccount.textContent = "アカウントを完全に削除";
+        if (deleteAccountModal.open) {
+            confirmDeleteAccount.disabled = !deleteAccountCheckbox.checked;
+        }
+        confirmDeleteAccount.dataset.busy = "false";
+    }
+});
+
+deleteAccountModal.addEventListener("close", () => {
+    if (confirmDeleteAccount.dataset.busy === "true") {
+        return;
+    }
+    deleteAccountStatus.textContent = "";
+    deleteAccountCheckbox.disabled = false;
+    cancelDeleteAccount.disabled = false;
+    confirmDeleteAccount.disabled = true;
+    confirmDeleteAccount.textContent = "アカウントを完全に削除";
 });
 
 void checkAuthentication();

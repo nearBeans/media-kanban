@@ -69,30 +69,56 @@
     </main>
     <header id="account-bar" class="account-bar" hidden>
         <span id="account-name"></span>
-        <span id="app-message" role="status" aria-live="polite"></span>
+        <div class="account-actions">
+            <button id="export-csv" type="button">CSVエクスポート</button>
+            <button id="open-import-csv" type="button">CSVインポート</button>
+            <button id="manage-recovery-email" type="button">復旧設定</button>
+            <button id="sign-out" type="button">ログアウト</button>
+            <button id="delete-account" type="button" class="danger-button">アカウント削除</button>
+        </div>
         <div class="view-switch">
             <button id="toggle-view" type="button" aria-label="表形式に切り替え" title="表形式に切り替え">表</button>
         </div>
-        <button id="export-csv" type="button">CSVエクスポート</button>
-        <button id="open-import-csv" type="button">CSVインポート</button>
-        <button id="manage-recovery-email" type="button">復旧設定</button>
-        <button id="sign-out" type="button">ログアウト</button>
     </header>
     <dialog id="csv-import-dialog" class="recovery-dialog csv-import-dialog" aria-labelledby="csv-import-heading">
-        <h2 id="csv-import-heading">CSVインポート</h2>
-        <p>ヘッダー付きCSVを選び、列を対応付けてください。最大1MB・100行・100列までです。「列を自動判定」を押すと、列の見出しと先頭5行の内容が Google の AI サービスに送信され、列の対応付けを判定します。</p>
-        <label>
-            CSVファイル
-            <input id="csv-file" type="file" accept=".csv,text/csv">
-        </label>
-        <div id="csv-column-mapping" class="csv-column-mapping" hidden></div>
-        <div class="csv-import-actions">
-            <button id="analyze-csv-columns" type="button" disabled>列を自動判定</button>
-            <button id="submit-csv-import" type="button" disabled>確認した行をインポート</button>
+        <div class="dialog-header">
+            <h2 id="csv-import-heading">CSVインポート</h2>
+            <button id="close-csv-import" type="button">閉じる</button>
         </div>
-        <p id="csv-import-message" role="status" aria-live="polite">ファイルを選ぶと、列の対応付けとプレビューが表示されます。「列を自動判定」で列の対応付けを自動で推定できます。</p>
-        <div id="csv-preview" class="csv-preview"></div>
-        <button id="close-csv-import" type="button">閉じる</button>
+        <div class="csv-import-body">
+            <p>ヘッダー付きCSVを選ぶと、列の対応付けを自動で判定します。最大1MB・100行・100列までです。判定では、列の見出しと先頭5行の内容が Google の AI サービスに送信されます。</p>
+            <label>
+                CSVファイル
+                <input id="csv-file" type="file" accept=".csv,text/csv">
+            </label>
+            <p id="csv-import-message" role="status" aria-live="polite">ファイルを選ぶと、列の対応付けを自動で判定し、プレビューを表示します。</p>
+            <div id="csv-column-mapping" class="csv-column-mapping" hidden></div>
+            <div id="csv-preview" class="csv-preview"></div>
+        </div>
+        <div class="csv-import-footer">
+            <button id="submit-csv-import" type="button" class="primary-action" disabled>確認した行をインポート</button>
+        </div>
+    </dialog>
+    <dialog id="sign-out-dialog" class="recovery-dialog confirm-dialog" aria-labelledby="sign-out-heading">
+        <h2 id="sign-out-heading">ログアウトしますか？</h2>
+        <p>この端末からログアウトします。次回はパスキーでログインできます。</p>
+        <div class="confirm-dialog-actions">
+            <button id="cancel-sign-out" type="button">キャンセル</button>
+            <button id="confirm-sign-out" type="button" class="primary-action">ログアウト</button>
+        </div>
+    </dialog>
+    <dialog id="delete-account-dialog" class="recovery-dialog confirm-dialog account-delete-dialog" aria-labelledby="delete-account-heading">
+        <h2 id="delete-account-heading">アカウントを削除しますか？</h2>
+        <p>アカウントと、保存されているすべての作品・タグ・復旧用メールアドレス・パスキーを完全に削除します。この操作は取り消せません。</p>
+        <p id="delete-account-message" class="dialog-message" role="status" aria-live="polite"></p>
+        <label class="delete-account-confirm">
+            <input id="delete-account-acknowledge" type="checkbox">
+            <span>すべてのデータが削除され、元に戻せないことを理解しました</span>
+        </label>
+        <div class="confirm-dialog-actions">
+            <button id="cancel-delete-account" type="button">キャンセル</button>
+            <button id="confirm-delete-account" type="button" class="danger-button" disabled>アカウントを完全に削除</button>
+        </div>
     </dialog>
     <dialog id="recovery-dialog" class="recovery-dialog">
         <h2>アカウント復旧設定</h2>
@@ -207,7 +233,7 @@
             <button id="clear-table-filters" type="button">絞り込みを解除</button>
             <output id="table-result-count" aria-live="polite"></output>
         </div>
-        <p class="table-scroll-hint">表は左右にスクロールできます</p>
+        <p class="table-scroll-hint">表はスクロールして確認できます</p>
         <div class="table-scroll" role="region" aria-label="カード一覧表" tabindex="0">
             <table>
                 <thead>
@@ -222,6 +248,7 @@
             </table>
         </div>
     </main>
+    <div id="app-toast" class="app-toast" role="status" aria-live="polite" hidden></div>
     <script type="module" src="src/js/main.js"></script>
 </body>
 

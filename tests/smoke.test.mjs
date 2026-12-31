@@ -99,7 +99,13 @@ test("serves the app with security headers", async () => {
     assert.match(html, /id="csv-import-dialog"/);
     assert.match(html, /id="open-import-csv"/);
     assert.match(html, /id="initial-registration"/);
+    assert.match(html, /id="app-toast"/);
+    assert.match(html, /id="delete-account"/);
+    assert.match(html, /id="sign-out-dialog"/);
+    assert.match(html, /id="delete-account-dialog"/);
     assert.match(html, /src="src\/js\/main\.js\?v=[0-9a-f]{10}"/);
+    assert.doesNotMatch(html, /id="app-message"/);
+    assert.doesNotMatch(html, /id="analyze-csv-columns"/);
     assert.doesNotMatch(html, /name="inviteCode"/);
     assert.doesNotMatch(html, /Gemini|Decision 2|\bAPI\b/);
 });
@@ -164,6 +170,30 @@ test("protects CSV import endpoints", async () => {
         assert.equal(sameOrigin.status, 401, `${path} unauthenticated`);
         assert.match(sameOrigin.headers.get("content-security-policy") ?? "", /default-src 'self'/);
     }
+});
+
+test("protects account deletion endpoint", async () => {
+    const crossOrigin = await fetch(`${origin}/api/account`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json", Origin: "https://attacker.invalid" },
+        body: JSON.stringify({ confirmation: "delete" }),
+    });
+    assert.equal(crossOrigin.status, 403);
+
+    const missingOrigin = await fetch(`${origin}/api/account`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmation: "delete" }),
+    });
+    assert.equal(missingOrigin.status, 403);
+
+    const unauthenticated = await fetch(`${origin}/api/account`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json", Origin: origin },
+        body: JSON.stringify({ confirmation: "delete" }),
+    });
+    assert.equal(unauthenticated.status, 401);
+    assert.match(unauthenticated.headers.get("content-security-policy") ?? "", /default-src 'self'/);
 });
 
 test("registration is open without a code", async () => {

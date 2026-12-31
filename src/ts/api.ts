@@ -701,6 +701,30 @@ async function getSessionUser(
     return { id: session.user.id, name: session.user.name };
 }
 
+async function deleteAccount(env: Env, userId: string): Promise<Response> {
+    const emailRows = await env.DB.prepare(
+        `SELECT email, pending_email AS pendingEmail
+         FROM recovery_emails
+         WHERE user_id = ?`,
+    ).bind(userId).all<{ email: string | null; pendingEmail: string | null }>();
+    const emails = [...new Set(
+        emailRows.results
+            .flatMap((row) => [row.email, row.pendingEmail])
+            .filter((email): email is string => Boolean(email)),
+    )];
+    const results = await env.DB.batch([
+        env.DB.prepare("DELETE FROM registration_tokens WHERE user_id = ?").bind(userId),
+        ...emails.map((email) =>
+            env.DB.prepare("DELETE FROM recovery_email_deliveries WHERE email = ? COLLATE NOCASE").bind(email),
+        ),
+        env.DB.prepare('DELETE FROM "user" WHERE id = ?').bind(userId),
+    ]);
+    if (results[results.length - 1]?.meta.changes !== 1) {
+        return json({ error: "アカウントが見つかりませんでした。画面を再読み込みしてください。" }, 404);
+    }
+    return json({ success: true });
+}
+
 async function getBoardId(env: Env, userId: string): Promise<string> {
     const existing = await env.DB.prepare(
         "SELECT id FROM boards WHERE owner_user_id = ? LIMIT 1",
@@ -1212,6 +1236,22 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
             return getRecoveryEmailStatus(env, user.id);
         }
         return requestRecoveryEmailVerification(request, env, user.id, env.APP_ORIGIN);
+    }
+
+    if (url.pathname === "/api/account" && request.method === "DELETE") {
+        const user = await getSessionUser(request, env);
+        if (user instanceof Response) {
+            return user;
+        }
+        const body = await readLimitedJson(request, 1024);
+        if (body instanceof Response) {
+            return body;
+        }
+        if (typeof body !== "object" || body === null ||
+            !("confirmation" in body) || body.confirmation !== "delete") {
+            return json({ error: "削除の確認が完了していません。画面を再読み込みして、もう一度お試しください。" }, 400);
+        }
+        return deleteAccount(env, user.id);
     }
 
     if (url.pathname === "/api/cards" && (request.method === "GET" || request.method === "POST")) {
