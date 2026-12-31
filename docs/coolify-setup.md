@@ -39,7 +39,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 | --- | --- | --- |
 | `RESEND_API_KEY` | 復旧メール送信 | 未設定（未設定なら復旧メールは使えない） |
 | `GEMINI_API_KEY` | CSV の列判定 | 未設定（自動判定なしで手動マッピングのみ） |
-| `RESEND_FROM_EMAIL` | 復旧メールの From | `Media Kanban <recovery@medikan.mofh.dev>` |
+| `RESEND_FROM_EMAIL` | 復旧メールの From | `Medikan <recovery@medikan.mofh.dev>` |
 | `PORT` | コンテナ内部の待ち受けポート | Dockerfile では `8787` |
 | `DATABASE_PATH` | SQLite ファイル | `/data/media-kanban.sqlite` |
 | `MIGRATIONS_DIR` | マイグレーション SQL を置く場所 | `/app/migrations` |

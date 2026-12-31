@@ -12,7 +12,7 @@ Primary users are individuals who track media they want to watch, read, or play,
 
 ## Product Purpose
 
-Media Kanban helps people maintain a clear personal queue for manga, anime, light novels, and games. The product exists to turn a scattered list of interests into an actionable board that can be reviewed quickly, organized by status, and exported for later planning.
+Medikan helps people maintain a clear personal queue for manga, anime, light novels, and games. The product exists to turn a scattered list of interests into an actionable board that can be reviewed quickly, organized by status, and exported for later planning.
 
 ## Positioning
 
@@ -33,7 +33,7 @@ The app is used by a single person on a personal device, often while browsing or
 
 ## Brand Commitments
 
-The project name is Media Kanban and its experience is rooted in a practical, calm personal-planning feel. The user-facing language is Japanese and the product intentionally uses direct, task-oriented copy rather than marketing language.
+The product display name is Medikan. Technical resource identifiers, including the repository, package, container, and database file paths, remain media-kanban for compatibility. Its experience is rooted in a practical, calm personal-planning feel. The user-facing language is Japanese and the product intentionally uses direct, task-oriented copy rather than marketing language.
 
 ## Evidence on Hand
 

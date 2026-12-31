@@ -36,6 +36,7 @@ function appOrigin(raw: string | undefined, port: number): string {
 
 const port = parsePort(process.env.PORT);
 const origin = appOrigin(process.env.APP_ORIGIN, port);
+const serviceDisplayName = "Medikan";
 
 if (!process.env.BETTER_AUTH_SECRET || process.env.BETTER_AUTH_SECRET.length < 32) {
     throw new Error("BETTER_AUTH_SECRET は32文字以上で設定してください。");
@@ -65,7 +66,7 @@ const runtimeEnv: Env = {
     ...(process.env.BETTER_AUTH_SECRET ? { BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET } : {}),
     ...(process.env.RESEND_API_KEY ? { RESEND_API_KEY: process.env.RESEND_API_KEY } : {}),
     ...(process.env.GEMINI_API_KEY ? { GEMINI_API_KEY: process.env.GEMINI_API_KEY } : {}),
-    RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL ?? "Media Kanban <recovery@medikan.mofh.dev>",
+    RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL ?? `${serviceDisplayName} <recovery@medikan.mofh.dev>`,
 };
 
 export function createApp(env: Env, rootDirectory: string) {
@@ -92,7 +93,7 @@ export function createApp(env: Env, rootDirectory: string) {
 
 const app = createApp(runtimeEnv, staticDir);
 const http = serve({ fetch: app.fetch, port, hostname: process.env.HOST ?? "0.0.0.0" }, () => {
-    console.log(`Media Kanban server ready (${origin})`);
+    console.log(`${serviceDisplayName} server ready (${origin})`);
 });
 
 let shuttingDown = false;

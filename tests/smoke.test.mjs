@@ -59,7 +59,7 @@ before(async () => {
             APP_ORIGIN: origin,
             DATABASE_PATH: databasePath,
             BETTER_AUTH_SECRET: "smoke-test-secret-that-is-longer-than-32-characters",
-            RESEND_FROM_EMAIL: "Media Kanban <recovery@example.invalid>",
+            RESEND_FROM_EMAIL: "Medikan <recovery@example.invalid>",
             GEMINI_API_KEY: "",
         },
         stdio: ["ignore", "pipe", "pipe"],
@@ -94,7 +94,8 @@ test("serves the app with security headers", async () => {
     assert.match(response.headers.get("strict-transport-security") ?? "", /max-age=31536000/);
     assert.equal(response.headers.get("cache-control"), "no-cache");
     const html = await response.text();
-    assert.match(html, /<title>Media Kanban<\/title>/);
+    assert.match(html, /<title>Medikan<\/title>/);
+    assert.match(html, /name="application-name" content="Medikan"/);
     assert.match(html, /id="card-editor-dialog"/);
     assert.match(html, /id="csv-import-dialog"/);
     assert.match(html, /id="open-import-csv"/);
@@ -135,6 +136,10 @@ test("serves static assets and JS bundle", async () => {
     }
     const favicon = await fetch(`${origin}/favicon.svg`);
     assert.match(favicon.headers.get("cache-control") ?? "", /max-age=86400/);
+    const faviconBody = await favicon.text();
+    assert.match(faviconBody, /aria-label="Medikan"/);
+    assert.match(faviconBody, /<rect[^>]*rx="\d+"[^>]*fill="#171711"/i);
+    assert.match(faviconBody, /M4\.25 6\.1V17\.9/);
 });
 
 test("reports health without exposing secrets", async () => {

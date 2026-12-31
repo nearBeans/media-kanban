@@ -40,6 +40,7 @@ interface RecoveryChallenge {
 type CardStatus = "yet" | "now" | "done" | "stop";
 type CardTag = "マンガ" | "アニメ" | "ラノベ" | "ゲーム";
 
+const serviceDisplayName = "Medikan";
 const recoveryContextPrefix = "recovery:";
 
 interface CardRow {
@@ -235,7 +236,7 @@ function createAuthInstance(env: Env) {
     }
 
     return betterAuth({
-        appName: "Media Kanban",
+        appName: serviceDisplayName,
         baseURL: origin,
         trustedOrigins: [origin],
         secret: env.BETTER_AUTH_SECRET,
@@ -244,7 +245,7 @@ function createAuthInstance(env: Env) {
         plugins: [
             passkey({
                 rpID: new URL(origin).hostname,
-                rpName: "Media Kanban",
+                rpName: serviceDisplayName,
                 origin,
                 registration: {
                     requireSession: false,
@@ -628,7 +629,7 @@ async function requestRecoveryEmailVerification(
     await sendEmail(
         env,
         email,
-        "Media Kanbanの復旧用メールアドレスを確認",
+        `${serviceDisplayName}の復旧用メールアドレスを確認`,
         `復旧用メールアドレスを登録するリクエストを受け付けました。\n\n` +
             `次のリンクを開き、確認ボタンを押して登録を完了してください。\n` +
             `${verificationUrl.toString()}\n\nこのリンクは30分で期限切れになります。`,
@@ -713,8 +714,8 @@ async function requestRecoveryCodeByEmail(request: Request, env: Env): Promise<R
         await sendEmail(
             env,
             email,
-            "Media Kanbanのアカウント復旧コード",
-            `Media Kanbanのアカウント復旧リクエストを受け付けました。\n\n` +
+            `${serviceDisplayName}のアカウント復旧コード`,
+            `${serviceDisplayName}のアカウント復旧リクエストを受け付けました。\n\n` +
                 `復旧コード: ${formatRecoveryCode(code)}\n\n` +
                 `このコードは20分間有効で、一度だけ使用できます。` +
                 `心当たりがない場合は、このメールを無視してください。`,
@@ -830,8 +831,8 @@ async function getBoardId(env: Env, userId: string): Promise<string> {
     const id = crypto.randomUUID();
     await env.DB.prepare(
         `INSERT OR IGNORE INTO boards (id, owner_user_id, name)
-         VALUES (?, ?, 'Media Kanban')`,
-    ).bind(id, userId).run();
+         VALUES (?, ?, ?)`,
+    ).bind(id, userId, serviceDisplayName).run();
 
     const board = await env.DB.prepare(
         "SELECT id FROM boards WHERE owner_user_id = ? LIMIT 1",
@@ -1432,7 +1433,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
         }
         return json({ error: "ページが見つかりませんでした。" }, 404);
     } catch (error) {
-        console.error("Media Kanban request failed.", error);
+        console.error(`${serviceDisplayName} request failed.`, error);
         return json({ error: "処理を完了できませんでした。時間をおいて再度お試しください。" }, 500);
     }
 }
