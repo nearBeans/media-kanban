@@ -163,6 +163,7 @@
         <div class="account-menu-actions">
             <button id="export-csv" type="button" class="account-menu-action" role="menuitem">CSVエクスポート</button>
             <button id="open-import-csv" type="button" class="account-menu-action" role="menuitem">CSVインポート</button>
+            <button id="manage-share-link" type="button" class="account-menu-action" role="menuitem">共有リンク</button>
             <button id="manage-recovery-email" type="button" class="account-menu-action" role="menuitem">復旧設定</button>
             <button id="manage-account-icon" type="button" class="account-menu-action" role="menuitem">アイコン設定</button>
             <button id="sign-out" type="button" class="account-menu-action" role="menuitem">ログアウト</button>
@@ -186,6 +187,23 @@
         </div>
         <div class="csv-import-footer">
             <button id="submit-csv-import" type="button" class="primary-action" disabled>確認した行をインポート</button>
+        </div>
+    </dialog>
+    <dialog id="share-link-dialog" class="recovery-dialog share-link-dialog" aria-labelledby="share-link-heading">
+        <h2 id="share-link-heading">共有リンク</h2>
+        <p class="share-link-help">URLを知っている人なら、ログインせずにボードを閲覧できます。作品名とタグだけが表示され、アカウント名やアイコンは伝わりません。編集することはできません。</p>
+        <p id="share-link-message" role="status" aria-live="polite"></p>
+        <div id="share-link-row" class="share-link-row" hidden>
+            <code id="share-link-url" class="share-link-url"></code>
+            <div class="share-copy-actions">
+                <button id="copy-share-link-url" type="button">リンクをコピー</button>
+                <button id="copy-share-iframe-code" type="button">埋め込みコードをコピー</button>
+            </div>
+        </div>
+        <div class="share-link-actions">
+            <button id="create-share-link" type="button" class="primary-action">共有リンクをつくる</button>
+            <button id="delete-share-link" type="button" class="danger-button" hidden>共有リンクを削除</button>
+            <button id="close-share-link-dialog" type="button">閉じる</button>
         </div>
     </dialog>
     <dialog id="sign-out-dialog" class="recovery-dialog confirm-dialog" aria-labelledby="sign-out-heading">

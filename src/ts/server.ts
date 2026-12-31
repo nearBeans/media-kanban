@@ -1,10 +1,15 @@
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { applyMigrations, openDatabase } from "./db";
-import { handleRequest, withHeaders, type Env } from "./api";
+import {
+    applyReadOnlyEmbedHeaders,
+    handleRequest,
+    withHeaders,
+    type Env,
+} from "./api";
 
 function parsePort(raw: string | undefined): number {
     const value = raw ?? "8787";
@@ -54,6 +59,9 @@ const staticDir = resolve(process.env.STATIC_DIR ?? "dist");
 if (!existsSync(join(staticDir, "index.html"))) {
     throw new Error("dist/index.html が見つかりません。先に npm run build を実行してください。");
 }
+if (!existsSync(join(staticDir, "embed.html"))) {
+    throw new Error("dist/embed.html が見つかりません。先に npm run build を実行してください。");
+}
 if (!existsSync(migrationsDir)) {
     throw new Error(`マイグレーションディレクトリが見つかりません: ${migrationsDir}`);
 }
@@ -70,10 +78,46 @@ const runtimeEnv: Env = {
     RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL ?? `${serviceDisplayName} <recovery@medikan.mofh.dev>`,
 };
 
+const readOnlyEmbedPagePattern = /^\/embed(?:\/[^/]+)?$/;
+
+function serveReadOnlyEmbed(rootDirectory: string): Response {
+    let html: string;
+    try {
+        html = readFileSync(join(rootDirectory, "embed.html"), "utf8");
+    } catch (error) {
+        console.error(`${serviceDisplayName} could not load the read-only share page.`, error);
+        return new Response(
+            "<!DOCTYPE html><html lang=\"ja\"><meta charset=\"UTF-8\">" +
+            "<title>読み込み中表示エラー</title><p>画面を準備できませんでした。時間をおいて、もう一度開き直してください。</p></html>",
+            {
+                status: 503,
+                headers: {
+                    "Content-Type": "text/html; charset=utf-8",
+                    "Cache-Control": "no-store",
+                },
+            },
+        );
+    }
+
+    return new Response(html, {
+        status: 200,
+        statusText: "OK",
+        headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+        },
+    });
+}
+
 export function createApp(env: Env, rootDirectory: string) {
     const app = new Hono();
 
     app.use("*", async (c, next) => {
+        if (readOnlyEmbedPagePattern.test(c.req.path)) {
+            c.res = applyReadOnlyEmbedHeaders(serveReadOnlyEmbed(rootDirectory));
+            return;
+        }
+
         await next();
         const isApi = c.req.path.startsWith("/api");
         if (isApi || c.req.path === "/healthz") {

@@ -34,6 +34,16 @@ await Promise.all([
         outfile: "build/server.mjs",
     }),
     build({
+        entryPoints: ["src/ts/share.ts"],
+        bundle: true,
+        format: "esm",
+        platform: "browser",
+        target: "es2022",
+        minify: true,
+        sourcemap: true,
+        outfile: "dist/src/js/share.js",
+    }),
+    build({
         entryPoints: ["src/ts/migrate-cli.ts"],
         bundle: true,
         format: "esm",
@@ -49,12 +59,22 @@ function assetVersion(path) {
 }
 
 const styleVersion = assetVersion("dist/src/css/style.css");
-const scriptVersion = assetVersion("dist/src/js/main.js");
+const mainScriptVersion = assetVersion("dist/src/js/main.js");
+const shareScriptVersion = assetVersion("dist/src/js/share.js");
 const faviconVersion = assetVersion("dist/favicon.svg");
 const ogImageVersion = assetVersion("dist/og.png");
-const html = readFileSync("index.html", "utf8")
-    .replace('href="/favicon.svg"', `href="/favicon.svg?v=${faviconVersion}"`)
-    .replace(/\/og\.png(?!\?v=[0-9a-f]{10})/g, `/og.png?v=${ogImageVersion}`)
-    .replace('href="src/css/style.css"', `href="src/css/style.css?v=${styleVersion}"`)
-    .replace('src="src/js/main.js"', `src="src/js/main.js?v=${scriptVersion}"`);
-writeFileSync("dist/index.html", html);
+
+function withStaticAssetVersions(html) {
+    return html
+        .replace('href="/favicon.svg"', `href="/favicon.svg?v=${faviconVersion}"`)
+        .replace(/\/og\.png(?!\?v=[0-9a-f]{10})/g, `/og.png?v=${ogImageVersion}`)
+        .replace(/href="(\/?)src\/css\/style\.css"/g, (_match, prefix) => `href="${prefix}src/css/style.css?v=${styleVersion}"`);
+}
+
+const indexHtml = withStaticAssetVersions(readFileSync("index.html", "utf8"))
+    .replace('src="src/js/main.js"', `src="src/js/main.js?v=${mainScriptVersion}"`);
+const embedHtml = withStaticAssetVersions(readFileSync("embed.html", "utf8"))
+    .replace('src="/src/js/share.js"', `src="/src/js/share.js?v=${shareScriptVersion}"`);
+
+writeFileSync("dist/index.html", indexHtml);
+writeFileSync("dist/embed.html", embedHtml);

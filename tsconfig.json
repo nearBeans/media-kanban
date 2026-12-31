@@ -43,5 +43,5 @@
     "moduleDetection": "force",
     "skipLibCheck": true,
   },
-  "include": ["src/ts/main.ts", "src/ts/auth-client.ts"]
+  "include": ["src/ts/main.ts", "src/ts/auth-client.ts", "src/ts/share.ts"]
 }

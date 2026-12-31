@@ -102,6 +102,16 @@ const saveAccountIconButton = requiredElement<HTMLButtonElement>("#save-account-
 const removeAccountIconButton = requiredElement<HTMLButtonElement>("#remove-account-icon");
 const closeAccountIconDialogButton = requiredElement<HTMLButtonElement>("#close-account-icon-dialog");
 const manageAccountIconButton = requiredElement<HTMLButtonElement>("#manage-account-icon");
+const manageShareLinkButton = requiredElement<HTMLButtonElement>("#manage-share-link");
+const shareLinkDialog = requiredElement<HTMLDialogElement>("#share-link-dialog");
+const shareLinkMessage = requiredElement<HTMLElement>("#share-link-message");
+const shareLinkRow = requiredElement<HTMLElement>("#share-link-row");
+const shareLinkUrl = requiredElement<HTMLElement>("#share-link-url");
+const copyShareLinkUrlButton = requiredElement<HTMLButtonElement>("#copy-share-link-url");
+const copyShareIframeCodeButton = requiredElement<HTMLButtonElement>("#copy-share-iframe-code");
+const createShareLinkButton = requiredElement<HTMLButtonElement>("#create-share-link");
+const deleteShareLinkButton = requiredElement<HTMLButtonElement>("#delete-share-link");
+const closeShareLinkDialogButton = requiredElement<HTMLButtonElement>("#close-share-link-dialog");
 const appToast = document.querySelector<HTMLElement>("#app-toast");
 const columnNav = requiredElement<HTMLElement>("#column-nav");
 let draggedCard: HTMLElement | null = null;
@@ -158,6 +168,9 @@ interface CardsResponse {
     user: { id: string; name: string; icon?: AccountIconData | null };
     cards: CardData[];
 }
+interface ShareLinkResponse {
+    token?: string | null;
+}
 interface CsvColumnMatch {
     column: number | null;
     confidence: number;
@@ -186,6 +199,7 @@ let csvLoadGeneration = 0;
 let appMessageTimer: number | undefined;
 let appMessageHideTimer: number | undefined;
 let currentUserName = "";
+let currentAccountId = "";
 let activeAccountIconDataUrl = "";
 let pendingAccountIcon: { type: string; blob: Blob } | null = null;
 let pendingAccountIconObjectUrl = "";
@@ -197,6 +211,9 @@ let tableFilterOpen = false;
 let accountIconProcessing = false;
 let accountIconRequestInFlight = false;
 let ignoreBoardClickUntil = 0;
+
+let currentShareToken: string | null = null;
+let shareLinkRequestInFlight = false;
 
 if (!board || !authPanel || !authMessage || !recoveryRequestPanel || !recoveryRequestMessage ||
     !signupPanel || !signupMessage || !signupLink || !registrationForm || !recoveryCodePanel ||
@@ -982,7 +999,15 @@ function renderHeaderAccount(): void {
     }
 }
 
-function applyAccountIdentity(user: { name: string; icon?: AccountIconData | null }): void {
+function applyAccountIdentity(user: { id: string; name: string; icon?: AccountIconData | null }): void {
+    if (currentAccountId !== user.id) {
+        currentShareToken = null;
+        if (shareLinkDialog.open) {
+            shareLinkDialog.close();
+        }
+    }
+
+    currentAccountId = user.id;
     currentUserName = user.name;
     activeAccountIconDataUrl = iconSourceDataUrl(user.icon);
     renderHeaderAccount();
@@ -990,11 +1015,16 @@ function applyAccountIdentity(user: { name: string; icon?: AccountIconData | nul
 
 function resetAccountIdentity(): void {
     currentUserName = "";
+    currentAccountId = "";
     activeAccountIconDataUrl = "";
     clearPendingAccountIcon();
     accountIconImage.removeAttribute("src");
     accountIconImage.hidden = true;
     accountAvatarInitials.textContent = "";
+    currentShareToken = null;
+    if (shareLinkDialog.open) {
+        shareLinkDialog.close();
+    }
 }
 
 function clearPendingAccountIcon(): void {
@@ -2848,6 +2878,191 @@ closeAccountIconDialogButton.addEventListener("click", () => accountIconDialog.c
 accountIconDialog.addEventListener("close", () => {
     clearPendingAccountIcon();
     accountIconFileInput.value = "";
+});
+
+const shareTokenPattern = /^[0-9a-f]{32}$/i;
+
+function normalizeShareToken(value: unknown): string | null {
+    if (typeof value !== "string") {
+        return null;
+    }
+    const token = value.trim().toLowerCase();
+    return shareTokenPattern.test(token) ? token : null;
+}
+
+function shareEmbedUrl(token: string): string {
+    return `${location.origin}/embed/${encodeURIComponent(token)}`;
+}
+
+function shareIframeCode(token: string): string {
+    const url = shareEmbedUrl(token);
+    return `<iframe src="${url}" title="Medikan 共有中のカンバン" loading="lazy" style="border:0;width:100%;height:100%;min-height:520px"></iframe>`;
+}
+
+async function copyTextToClipboard(value: string): Promise<boolean> {
+    if (!value) {
+        return false;
+    }
+
+    try {
+        await navigator.clipboard?.writeText(value);
+        return true;
+    } catch {
+        // Some browsers only allow copying through a selectable element.
+    }
+
+    const area = document.createElement("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.top = "0";
+    area.style.left = "-9999px";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    let copied = false;
+    try {
+        copied = document.execCommand("copy");
+    } catch {
+        copied = false;
+    } finally {
+        area.remove();
+    }
+    return copied;
+}
+
+function renderShareLinkDialog(message = ""): void {
+    shareLinkMessage.textContent = message;
+
+    const authenticated = document.body.classList.contains("is-authenticated");
+    const hasToken = Boolean(currentShareToken && normalizeShareToken(currentShareToken));
+    if (hasToken && currentShareToken) {
+        shareLinkUrl.textContent = shareEmbedUrl(currentShareToken);
+    }
+
+    shareLinkRow.hidden = !hasToken;
+    deleteShareLinkButton.hidden = !hasToken;
+    createShareLinkButton.textContent = hasToken ? "リンクを作り直す" : "共有リンクをつくる";
+
+    const controlsDisabled = shareLinkRequestInFlight || !authenticated;
+    copyShareLinkUrlButton.disabled = controlsDisabled || !hasToken;
+    copyShareIframeCodeButton.disabled = controlsDisabled || !hasToken;
+    deleteShareLinkButton.disabled = controlsDisabled || !hasToken;
+    createShareLinkButton.disabled = controlsDisabled;
+}
+
+function openShareLinkDialog(): void {
+    if (!document.body.classList.contains("is-authenticated")) {
+        showSignIn();
+        return;
+    }
+
+    renderShareLinkDialog("読み込んでいます…");
+    if (!shareLinkDialog.open) {
+        shareLinkDialog.showModal();
+    }
+    void loadShareLinkState();
+}
+
+async function loadShareLinkState(): Promise<void> {
+    if (shareLinkRequestInFlight || !document.body.classList.contains("is-authenticated")) {
+        return;
+    }
+
+    shareLinkRequestInFlight = true;
+    renderShareLinkDialog("確認しています…");
+
+    try {
+        const result = await requestJson<ShareLinkResponse>("/api/share/link");
+        currentShareToken = normalizeShareToken(result.token);
+        renderShareLinkDialog(currentShareToken ? "現在のリンクです。" : "");
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+            showSignIn(getUserMessage(error, "ログインし直してから、もう一度お試しください。"));
+            return;
+        }
+
+        renderShareLinkDialog(getUserMessage(
+            error,
+            "共有リンクの状態を確認できませんでした。時間をおいて、もう一度お試しください。",
+        ));
+    } finally {
+        shareLinkRequestInFlight = false;
+    }
+}
+
+async function runShareLinkAction(action: "create" | "delete"): Promise<void> {
+    if (shareLinkRequestInFlight || !document.body.classList.contains("is-authenticated")) {
+        return;
+    }
+
+    const replacing = action === "create" && Boolean(currentShareToken);
+    const statusText = action === "create"
+        ? replacing ? "新しいリンクを作っています…" : "共有リンクをつくっています…"
+        : "削除しています…";
+
+    shareLinkRequestInFlight = true;
+    renderShareLinkDialog(statusText);
+
+    try {
+        if (action === "create") {
+            const result = await requestJson<ShareLinkResponse>("/api/share/link", { method: "POST" });
+            currentShareToken = normalizeShareToken(result.token);
+            renderShareLinkDialog(
+                currentShareToken
+                    ? replacing
+                        ? "作り直しました。前のURLでも開けなくなります。"
+                        : "共有リンクがつくれました。"
+                    : "リンクを作成できませんでしたが、もう一度お試しください。",
+            );
+        } else {
+            await requestJson<{ success?: boolean }>("/api/share/link", { method: "DELETE" });
+            currentShareToken = null;
+            renderShareLinkDialog("削除しました。このURLでの閲覧はできなくなります。");
+        }
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+            showSignIn(getUserMessage(error, "ログインし直してから、もう一度お試しください。"));
+            return;
+        }
+
+        renderShareLinkDialog(getUserMessage(
+            error,
+            action === "create"
+                ? "共有リンクを作成できませんでした。時間をおいて、もう一度お試しください。"
+                : "共有リンクを削除できませんでした。時間をおいて、もう一度お試しください。",
+        ));
+    } finally {
+        shareLinkRequestInFlight = false;
+    }
+}
+
+async function copyShareLinkValue(kind: "url" | "iframe"): Promise<void> {
+    const token = normalizeShareToken(currentShareToken);
+    if (!token) {
+        renderShareLinkDialog("コピーできるリンクがありません。");
+        return;
+    }
+
+    const value = kind === "url" ? shareEmbedUrl(token) : shareIframeCode(token);
+    const copied = await copyTextToClipboard(value);
+    renderShareLinkDialog(
+        copied
+            ? kind === "url" ? "リンクをコピーしました。" : "埋め込み用のコードをコピーしました。"
+            : "コピーできませんでした。表示されているURLを選択してご利用ください。",
+    );
+}
+
+manageShareLinkButton.addEventListener("click", () => openShareLinkDialog());
+createShareLinkButton.addEventListener("click", () => void runShareLinkAction("create"));
+deleteShareLinkButton.addEventListener("click", () => void runShareLinkAction("delete"));
+copyShareLinkUrlButton.addEventListener("click", () => void copyShareLinkValue("url"));
+copyShareIframeCodeButton.addEventListener("click", () => void copyShareLinkValue("iframe"));
+closeShareLinkDialogButton.addEventListener("click", () => shareLinkDialog.close());
+shareLinkDialog.addEventListener("pointerdown", (event: PointerEvent) => {
+    if (event.target === shareLinkDialog) {
+        shareLinkDialog.close();
+    }
 });
 
 tableFilterToggle.addEventListener("click", () => {

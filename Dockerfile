@@ -7,7 +7,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --include=dev
 
-COPY index.html build.mjs tsconfig.json tsconfig.server.json ./
+COPY index.html embed.html build.mjs tsconfig.json tsconfig.server.json ./
 COPY migrations ./migrations/
 COPY public ./public/
 COPY src ./src/

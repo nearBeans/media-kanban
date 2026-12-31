@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="no-referrer">
+    <meta name="description" content="このページでは、共有リンクを読み出し専用のカンバンとして表示します。">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="application-name" content="Medikan">
+    <meta name="apple-mobile-web-app-title" content="Medikan">
+
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Medikan">
+    <meta property="og:title" content="Medikan 共有中のボード">
+    <meta property="og:description" content="読み出し専用で、作品を4つの状態に並べたボードを表示します。">
+    <meta property="og:image" content="https://medikan.mofh.dev/og.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Medikanのロゴと、4つの状態を表す画面を表示した画像">
+    <meta property="og:locale" content="ja_JP">
+
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Medikan 共有中のボード">
+    <meta name="twitter:description" content="読み出し専用で、作品を4つの状態に並べたボードを表示します。">
+    <meta name="twitter:image" content="https://medikan.mofh.dev/og.png">
+    <meta name="twitter:image:alt" content="Medikanのロゴと、4つの状態を表す画面を表示した画像">
+
+    <meta name="theme-color" content="#171711">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Lexend:wght@100..900&family=Noto+Sans+JP:wght@100..900&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="/src/css/sanitize.css">
+    <link rel="stylesheet" href="/src/css/style.css">
+    <title>Medikan 共有中の表示</title>
+</head>
+
+<body class="embed-page">
+    <svg class="icon-sprite" aria-hidden="true" focusable="false">
+        <symbol id="icon-view-board" viewBox="0 0 24 24">
+            <path d="M4.25 6.1V17.9" />
+            <path d="M9.75 4.6V19.4" />
+            <path d="M15.25 5.4V18.6" />
+            <path d="M20.75 7.2V16.8" />
+        </symbol>
+    </svg>
+    <main id="share-status" class="auth-panel">
+        <h1 class="auth-brand">
+            <svg class="brand-mark icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <use href="#icon-view-board" />
+            </svg>
+            <span>Medikan</span>
+        </h1>
+        <p id="share-message" role="status" aria-live="polite">読み込んでいます…</p>
+    </main>
+    <header id="embed-bar" class="account-bar embed-bar" hidden>
+        <div class="app-brand">
+            <svg class="brand-mark icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <use href="#icon-view-board" />
+            </svg>
+            <span>Medikan</span>
+        </div>
+        <div class="embed-spacer"></div>
+        <span id="read-only-badge" class="read-only-badge">閲覧のみ</span>
+    </header>
+    <main id="embedded-kanban" class="kanban-board" aria-label="カンバンボード（閲覧のみ）" hidden>
+        <section class="yet" data-status="yet" hidden>
+            <h1>未視聴・未読</h1>
+        </section>
+        <section class="now" data-status="now" hidden>
+            <h1>視聴中・読書中</h1>
+        </section>
+        <section class="done" data-status="done" hidden>
+            <h1>完結・読了</h1>
+        </section>
+        <section class="stop" data-status="stop" hidden>
+            <h1>断念</h1>
+        </section>
+    </main>
+    <nav id="column-nav" class="column-nav" aria-label="カンバンの列" hidden>
+        <button type="button" data-status="yet" aria-label="未視聴・未読の列へ移動"><span></span></button>
+        <button type="button" data-status="now" aria-label="視聴中・読書中の列へ移動"><span></span></button>
+        <button type="button" data-status="done" aria-label="完結・読了の列へ移動"><span></span></button>
+        <button type="button" data-status="stop" aria-label="断念の列へ移動"><span></span></button>
+    </nav>
+    <script type="module" src="/src/js/share.js"></script>
+</body>
+
+</html>

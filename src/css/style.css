@@ -1795,6 +1795,80 @@ h1 {
     color: #26221c;
 }
 
+.share-link-dialog {
+    width: min(calc(100% - 32px), 480px);
+}
+
+.share-link-help,
+.share-copy-actions,
+.share-link-row {
+    margin-bottom: 14px;
+}
+
+.share-link-row {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid rgba(243, 239, 229, 0.18);
+    border-radius: 14px;
+    background: rgba(31, 31, 26, 0.45);
+}
+
+.share-link-url {
+    display: block;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    font-family: inherit;
+    line-height: 1.5;
+    color: var(--text-200);
+    user-select: all;
+    cursor: text;
+}
+
+.share-copy-actions,
+.share-link-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    justify-content: flex-end;
+}
+
+.share-link-actions {
+    margin-top: 6px;
+}
+
+.embed-bar .app-brand span {
+    white-space: normal;
+}
+
+.read-only-badge {
+    flex: none;
+    margin-left: auto;
+    padding: 6px 9px;
+    border: 1px solid rgba(243, 239, 229, 0.16);
+    border-radius: 999px;
+    background: rgba(31, 31, 26, 0.45);
+    color: var(--text-300);
+    font-size: 0.82rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.embed-page .card {
+    cursor: default;
+}
+
+.embed-page .card:hover {
+    transform: none;
+    border-color: rgba(121, 111, 142, 0.22);
+    box-shadow: none;
+}
+
+.embed-page .card:focus-visible {
+    outline: none;
+}
+
 @media (max-width: 1024px) {
     .kanban-board {
         grid-template-columns: repeat(2, minmax(0, 1fr));

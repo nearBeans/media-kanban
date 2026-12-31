@@ -28,6 +28,7 @@ The app is used by a single person on a personal device, often while browsing or
 - Supports selecting one or more media types per card: マンガ, アニメ, ラノベ, and ゲーム.
 - Allows creating, updating, deleting, and reordering cards.
 - Exposes a table view for filtering and searching by title and tag.
+- Provides an optional read-only share URL for embedding a current board in external pages. It intentionally omits account information and all editing controls, and does not become team collaboration software.
 - Requires authentication and account recovery flows with passkeys and email-based recovery.
 - Keeps the product focused on a personal backlog, not team collaboration or shared project data.
 
@@ -38,6 +39,7 @@ The product display name is Medikan. Technical resource identifiers, including t
 ## Evidence on Hand
 
 - `index.html` defines the app's core screens and board structure.
+- `embed.html` defines the standalone read-only view used for shared links.
 - `src/ts/main.ts` implements the board, filters, account flows, and card editing behavior.
 - `src/css/style.css` contains the current visual system and interaction styling.
 - The board categories and tags reflect the actual application domain of media consumption tracking.

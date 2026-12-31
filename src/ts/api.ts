@@ -65,54 +65,88 @@ const maxCsvColumns = 100;
 const maxCsvImportCards = 100;
 const accountIconMimeTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const maxAccountIconBytes = 1024 * 1024;
+const readOnlyShareTokenBytes = 16;
+const readOnlyShareTokenPattern = /^[0-9a-f]{32}$/i;
 
 interface CsvColumnChoice {
     column: number | null;
     confidence: number;
 }
 
-const securityHeaders: Record<string, string> = {
-    "Content-Security-Policy":
-        "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; " +
-        "font-src https://fonts.gstatic.com; img-src 'self' data: blob:; " +
-        "connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; " +
-        "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+const cspBase =
+    "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; " +
+    "font-src https://fonts.gstatic.com; img-src 'self' data: blob:; " +
+    "connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; " +
+    "object-src 'none'; base-uri 'self'; form-action 'self';";
+
+function contentSecurityPolicy(frameAncestors: string): string {
+    return `${cspBase} frame-ancestors ${frameAncestors}`;
+}
+
+const baseSecurityHeaders = {
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "DENY",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
 };
 
-export function withHeaders(
+const securityHeaders: Record<string, string> = {
+    "Content-Security-Policy": contentSecurityPolicy("'none'"),
+    ...baseSecurityHeaders,
+    "X-Frame-Options": "DENY",
+};
+
+export const readOnlyEmbedSecurityHeaders: Record<string, string> = {
+    "Content-Security-Policy": contentSecurityPolicy("*"),
+    ...baseSecurityHeaders,
+};
+
+interface HeaderOptions {
+    noStore?: boolean;
+    cacheControl?: string;
+}
+
+function applyHeaderMap(
     response: Response,
-    options: { noStore?: boolean; cacheControl?: string } = {},
+    headers: Record<string, string>,
+    options: HeaderOptions,
 ): Response {
-    const apply = (headers: Headers): void => {
-        for (const [name, value] of Object.entries(securityHeaders)) {
-            if (!headers.has(name)) {
-                headers.set(name, value);
+    const apply = (targetHeaders: Headers): void => {
+        for (const [name, value] of Object.entries(headers)) {
+            if (!targetHeaders.has(name)) {
+                targetHeaders.set(name, value);
             }
         }
         if (options.noStore) {
-            headers.set("Cache-Control", "no-store");
-        } else if (options.cacheControl && !headers.has("Cache-Control")) {
-            headers.set("Cache-Control", options.cacheControl);
+            targetHeaders.set("Cache-Control", "no-store");
+        } else if (options.cacheControl && !targetHeaders.has("Cache-Control")) {
+            targetHeaders.set("Cache-Control", options.cacheControl);
         }
     };
     try {
         apply(response.headers);
         return response;
     } catch {
-        const headers = new Headers(response.headers);
-        apply(headers);
+        const nextHeaders = new Headers(response.headers);
+        apply(nextHeaders);
         return new Response(response.body, {
             status: response.status,
             statusText: response.statusText,
-            headers,
+            headers: nextHeaders,
         });
     }
+}
+
+export function withHeaders(
+    response: Response,
+    options: HeaderOptions = {},
+): Response {
+    return applyHeaderMap(response, securityHeaders, options);
+}
+
+export function applyReadOnlyEmbedHeaders(response: Response): Response {
+    return applyHeaderMap(response, readOnlyEmbedSecurityHeaders, { noStore: true });
 }
 
 function json(data: unknown, status = 200): Response {
@@ -820,12 +854,17 @@ async function deleteAccount(env: Env, userId: string): Promise<Response> {
     return json({ success: true });
 }
 
-async function getBoardId(env: Env, userId: string): Promise<string> {
-    const existing = await env.DB.prepare(
+async function findExistingBoardId(env: Env, userId: string): Promise<string | null> {
+    const row = await env.DB.prepare(
         "SELECT id FROM boards WHERE owner_user_id = ? LIMIT 1",
     ).bind(userId).first<{ id: string }>();
+    return row?.id ?? null;
+}
+
+async function getBoardId(env: Env, userId: string): Promise<string> {
+    const existing = await findExistingBoardId(env, userId);
     if (existing) {
-        return existing.id;
+        return existing;
     }
 
     const id = crypto.randomUUID();
@@ -873,6 +912,97 @@ async function getCards(env: Env, user: { id: string; name: string }): Promise<R
         user: { ...user, icon },
         cards: cardRows.results.map((card) => ({ ...card, tags: tagsByCard.get(card.id) ?? [] })),
     });
+}
+
+function normalizeReadOnlyShareToken(value: unknown): string | null {
+    if (typeof value !== "string") {
+        return null;
+    }
+    const token = value.trim().toLowerCase();
+    return readOnlyShareTokenPattern.test(token) ? token : null;
+}
+
+async function boardIdForReadOnlyToken(env: Env, rawToken: string): Promise<string | null> {
+    const token = normalizeReadOnlyShareToken(rawToken);
+    if (!token) {
+        return null;
+    }
+    const row = await env.DB.prepare(
+        "SELECT board_id AS boardId FROM share_tokens WHERE token = ?",
+    ).bind(token).first<{ boardId: string }>();
+    return row?.boardId ?? null;
+}
+
+async function getSharedCards(env: Env, boardId: string): Promise<Response> {
+    const cardRows = await env.DB.prepare(
+        `SELECT cards.id, cards.title, cards.status, cards.position
+         FROM cards
+         INNER JOIN boards ON boards.id = cards.board_id
+         WHERE boards.id = ?
+         ORDER BY cards.status, cards.position, cards.created_at`,
+    ).bind(boardId).all<CardRow>();
+
+    const tagRows = await env.DB.prepare(
+        `SELECT card_tags.card_id AS cardId, card_tags.tag
+         FROM card_tags
+         INNER JOIN cards ON cards.id = card_tags.card_id
+         INNER JOIN boards ON boards.id = cards.board_id
+         WHERE boards.id = ?`,
+    ).bind(boardId).all<{ cardId: string; tag: CardTag }>();
+    const tagsByCard = new Map<string, CardTag[]>();
+    for (const row of tagRows.results) {
+        const tags = tagsByCard.get(row.cardId) ?? [];
+        tags.push(row.tag);
+        tagsByCard.set(row.cardId, tags);
+    }
+
+    return json({
+        cards: cardRows.results.map((card) => ({ ...card, tags: tagsByCard.get(card.id) ?? [] })),
+    });
+}
+
+async function getCurrentReadOnlyToken(env: Env, userId: string): Promise<string | null> {
+    const boardId = await findExistingBoardId(env, userId);
+    if (!boardId) {
+        return null;
+    }
+    const row = await env.DB.prepare(
+        `SELECT token
+         FROM share_tokens
+         WHERE board_id = ?
+         ORDER BY created_at DESC, token ASC
+         LIMIT 1`,
+    ).bind(boardId).first<{ token: string }>();
+    return normalizeReadOnlyShareToken(row?.token) ?? null;
+}
+
+async function createReadOnlyToken(env: Env, userId: string): Promise<Response> {
+    const boardId = await getBoardId(env, userId);
+    const token = randomHex(readOnlyShareTokenBytes);
+    try {
+        await env.DB.batch([
+            env.DB.prepare("DELETE FROM share_tokens WHERE board_id = ?").bind(boardId),
+            env.DB.prepare("INSERT INTO share_tokens (token, board_id) VALUES (?, ?)").bind(token, boardId),
+        ]);
+    } catch (error) {
+        console.error(`${serviceDisplayName} could not rotate a read-only share link.`, error);
+        return json({ error: "共有リンクを作成できませんでした。時間をおいて、もう一度お試しください。" }, 503);
+    }
+    return json({ token });
+}
+
+async function removeReadOnlyTokens(env: Env, userId: string): Promise<Response> {
+    const boardId = await findExistingBoardId(env, userId);
+    if (!boardId) {
+        return json({ success: true });
+    }
+    try {
+        await env.DB.prepare("DELETE FROM share_tokens WHERE board_id = ?").bind(boardId).run();
+    } catch (error) {
+        console.error(`${serviceDisplayName} could not remove read-only share links.`, error);
+        return json({ error: "共有リンクを削除できませんでした。時間をおいて、もう一度お試しください。" }, 503);
+    }
+    return json({ success: true });
 }
 
 async function addCard(request: Request, env: Env, userId: string): Promise<Response> {
@@ -1416,6 +1546,35 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
             return user;
         }
         return reorderCards(request, env, user.id);
+    }
+
+    if (url.pathname === "/api/share/link") {
+        if (request.method === "GET") {
+            const user = await getSessionUser(request, env);
+            if (user instanceof Response) {
+                return user;
+            }
+            return json({ token: await getCurrentReadOnlyToken(env, user.id) });
+        }
+
+        if (request.method === "POST" || request.method === "DELETE") {
+            const user = await getSessionUser(request, env);
+            if (user instanceof Response) {
+                return user;
+            }
+            return request.method === "POST"
+                ? createReadOnlyToken(env, user.id)
+                : removeReadOnlyTokens(env, user.id);
+        }
+    }
+
+    const readOnlyCardsMatch = /^\/api\/share\/([^/]+)\/cards$/.exec(url.pathname);
+    if (readOnlyCardsMatch && request.method === "GET") {
+        const boardId = await boardIdForReadOnlyToken(env, readOnlyCardsMatch[1] ?? "");
+        if (!boardId) {
+            return json({ error: "この共有リンクは見つかりませんでした。作り直してください。" }, 404);
+        }
+        return await getSharedCards(env, boardId);
     }
 
     return json({ error: "ページが見つかりませんでした。" }, 404);
