@@ -86,7 +86,7 @@
                 復旧用メールアドレス
                 <input name="email" type="email" maxlength="254" autocomplete="email" required>
             </label>
-            <button type="submit">復旧コードをメールで送信</button>
+            <button type="submit">復旧コードを送信</button>
         </form>
         <a href="#login">ログインに戻る</a>
     </main>
@@ -176,22 +176,22 @@
             <button id="close-csv-import" type="button">閉じる</button>
         </div>
         <div class="csv-import-body">
-            <p>ヘッダー付きCSVを選ぶと、列の対応付けを自動で判定します。最大1MB・100行・100列までです。判定では、列の見出しと先頭5行の内容が Google の AI サービスに送信されます。</p>
+            <p>ヘッダー付きCSVを選んでください。列の対応付けを自動で判定します。</p>
             <label>
-                CSVファイル
+                CSVファイル(最大1MB・100行・100列)
                 <input id="csv-file" type="file" accept=".csv,text/csv">
             </label>
-            <p id="csv-import-message" role="status" aria-live="polite">ファイルを選ぶと、列の対応付けを自動で判定し、プレビューを表示します。</p>
+            <p id="csv-import-message" role="status" aria-live="polite">プレビューを表示します。</p>
             <div id="csv-column-mapping" class="csv-column-mapping" hidden></div>
             <div id="csv-preview" class="csv-preview"></div>
         </div>
         <div class="csv-import-footer">
-            <button id="submit-csv-import" type="button" class="primary-action" disabled>確認した行をインポート</button>
+            <button id="submit-csv-import" type="button" class="primary-action" disabled>インポート</button>
         </div>
     </dialog>
     <dialog id="share-link-dialog" class="recovery-dialog share-link-dialog" aria-labelledby="share-link-heading">
         <h2 id="share-link-heading">共有リンク</h2>
-        <p class="share-link-help">URLを知っている人なら、ログインせずにボードを閲覧できます。作品名とタグだけが表示され、アカウント名やアイコンは伝わりません。編集することはできません。</p>
+        <p class="share-link-help">URLを知っている人なら、ログインせずにボードを閲覧できます。</p>
         <p id="share-link-message" role="status" aria-live="polite"></p>
         <div id="share-link-row" class="share-link-row" hidden>
             <code id="share-link-url" class="share-link-url"></code>

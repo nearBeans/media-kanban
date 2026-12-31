@@ -2971,23 +2971,29 @@ async function loadShareLinkState(): Promise<void> {
 
     shareLinkRequestInFlight = true;
     renderShareLinkDialog("確認しています…");
+    let nextMessage = "";
+    let shouldRender = true;
 
     try {
         const result = await requestJson<ShareLinkResponse>("/api/share/link");
         currentShareToken = normalizeShareToken(result.token);
-        renderShareLinkDialog(currentShareToken ? "現在のリンクです。" : "");
+        nextMessage = currentShareToken ? "現在のリンクです。" : "";
     } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
+            shouldRender = false;
             showSignIn(getUserMessage(error, "ログインし直してから、もう一度お試しください。"));
             return;
         }
 
-        renderShareLinkDialog(getUserMessage(
+        nextMessage = getUserMessage(
             error,
             "共有リンクの状態を確認できませんでした。時間をおいて、もう一度お試しください。",
-        ));
+        );
     } finally {
         shareLinkRequestInFlight = false;
+        if (shouldRender) {
+            renderShareLinkDialog(nextMessage);
+        }
     }
 }
 
@@ -3003,37 +3009,41 @@ async function runShareLinkAction(action: "create" | "delete"): Promise<void> {
 
     shareLinkRequestInFlight = true;
     renderShareLinkDialog(statusText);
+    let nextMessage = "";
+    let shouldRender = true;
 
     try {
         if (action === "create") {
             const result = await requestJson<ShareLinkResponse>("/api/share/link", { method: "POST" });
             currentShareToken = normalizeShareToken(result.token);
-            renderShareLinkDialog(
-                currentShareToken
-                    ? replacing
-                        ? "作り直しました。前のURLでも開けなくなります。"
-                        : "共有リンクがつくれました。"
-                    : "リンクを作成できませんでしたが、もう一度お試しください。",
-            );
+            nextMessage = currentShareToken
+                ? replacing
+                    ? "作り直しました。前のURLでも開けなくなります。"
+                    : "共有リンクがつくれました。"
+                : "リンクを作成できませんでしたが、もう一度お試しください。";
         } else {
             await requestJson<{ success?: boolean }>("/api/share/link", { method: "DELETE" });
             currentShareToken = null;
-            renderShareLinkDialog("削除しました。このURLでの閲覧はできなくなります。");
+            nextMessage = "削除しました。このURLでの閲覧はできなくなります。";
         }
     } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
+            shouldRender = false;
             showSignIn(getUserMessage(error, "ログインし直してから、もう一度お試しください。"));
             return;
         }
 
-        renderShareLinkDialog(getUserMessage(
+        nextMessage = getUserMessage(
             error,
             action === "create"
                 ? "共有リンクを作成できませんでした。時間をおいて、もう一度お試しください。"
                 : "共有リンクを削除できませんでした。時間をおいて、もう一度お試しください。",
-        ));
+        );
     } finally {
         shareLinkRequestInFlight = false;
+        if (shouldRender) {
+            renderShareLinkDialog(nextMessage);
+        }
     }
 }
 
