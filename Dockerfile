@@ -1,9 +1,11 @@
 FROM node:26-bookworm-slim AS build
 
+ENV NODE_ENV=development
+
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --include=dev
 
 COPY index.html build.mjs migrations public src tsconfig*.json ./
 RUN npm run build
