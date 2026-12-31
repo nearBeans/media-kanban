@@ -7,6 +7,7 @@
 - 表の絞り込み（状態・タイトル・タグ）と条件サマリー
 - アカウントアイコンの設定（JPEG / PNG / WebP。正方形に整えてサーバーへ保存し、削除も可能）
 - CSV エクスポート
+- リンク共有用のOGP・Twitter Card（1200×630のプレビュー画像つき）
 - CSV インポート（Gemini Decision 2 による列判定 + 手動修正・プレビュー、重複スキップ）
 - パスキー専用ログイン（メール＋パスワードなし）
 - 復旧用メールアドレス + ワンタイムコードによるアカウント復旧
@@ -76,7 +77,7 @@ src/ts/db.ts                  node:sqlite ラッパー・トランザクショ�
 src/ts/migrate-cli.ts         マイグレーション単独CLI
 scripts/backup.mjs            SQLiteのオンラインバックアップヘルパー
 src/css/style.css             スタイル
-public/                       そのまま配信する静的ファイル（favicon / robots）
+public/                       そのまま配信する静的ファイル（favicon / OGP画像 / robots）
 migrations/                   マイグレーションSQLと schema_migrations の追跡
 tests/smoke.test.mjs          Nodeサーバーを起動するスモークテスト
 docs/coolify-setup.md         自宅サーバーでの本番運用・デプロイ手順
@@ -88,8 +89,8 @@ Dockerfile                    Coolifyで使う軽量イメージビルド
 - パスキー専用認証（メール/パスワードは無効）。アカウント作成は登録コードなしで誰でも可能。
 - 認証 API 以外の書き込み系 API は同一オリジンの `Origin` のみ許可。
 - すべての API と状態の変わる応答に `Cache-Control: no-store` とセキュリティヘッダーを付与。
-- 静的ファイルにも同じセキュリティヘッダーを付ける（faviconのみ短いキャッシュ）。
-- `robots.txt` と `meta robots` で検索エンジンへのインデックスを拒否。
+- 静的ファイルにも同じセキュリティヘッダーを付ける（favicon / OGP画像のみ短いキャッシュ）。
+- `meta robots` で検索エンジンへのインデックスを拒否したまま、`robots.txt` はクロールを許可する。リンク埋め込みのカード生成にはページとOGP画像が必要になる。
 - CSV の列判定はサーバー側から Gemini Decisions API を呼び出す。`GEMINI_API_KEY` はサーバー側だけで使い、クライアントへ返さない。このとき CSV の列見出しと先頭5行のサンプル（各セル先頭120文字）が Google へ送信される。
 - 秘密情報は `.env` または Coolify の環境変数のみに置き、リポジトリへコミットしない。
 

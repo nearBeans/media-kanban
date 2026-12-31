@@ -37,6 +37,7 @@ function appOrigin(raw: string | undefined, port: number): string {
 const port = parsePort(process.env.PORT);
 const origin = appOrigin(process.env.APP_ORIGIN, port);
 const serviceDisplayName = "Medikan";
+const publicAssetPaths = new Set(["/favicon.svg", "/og.png"]);
 
 if (!process.env.BETTER_AUTH_SECRET || process.env.BETTER_AUTH_SECRET.length < 32) {
     throw new Error("BETTER_AUTH_SECRET は32文字以上で設定してください。");
@@ -79,7 +80,7 @@ export function createApp(env: Env, rootDirectory: string) {
             c.res = withHeaders(c.res, { noStore: true });
         } else {
             c.res = withHeaders(c.res, {
-                cacheControl: c.req.path === "/favicon.svg" ? "public, max-age=86400" : "no-cache",
+                cacheControl: publicAssetPaths.has(c.req.path) ? "public, max-age=86400" : "no-cache",
             });
         }
     });

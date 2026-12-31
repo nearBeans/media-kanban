@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
@@ -96,6 +97,13 @@ test("serves the app with security headers", async () => {
     const html = await response.text();
     assert.match(html, /<title>Medikan<\/title>/);
     assert.match(html, /name="application-name" content="Medikan"/);
+    assert.match(html, /property="og:title" content="Medikan"/);
+    assert.match(html, /property="og:url" content="https:\/\/medikan\.mofh\.dev\/"/);
+    assert.match(html, /property="og:image" content="https:\/\/medikan\.mofh\.dev\/og\.png\?v=[0-9a-f]{10}"/);
+    assert.match(html, /property="og:image:width" content="1200"/);
+    assert.match(html, /property="og:image:height" content="630"/);
+    assert.match(html, /name="twitter:card" content="summary_large_image"/);
+    assert.match(html, /name="twitter:image" content="https:\/\/medikan\.mofh\.dev\/og\.png\?v=[0-9a-f]{10}"/);
     assert.match(html, /id="card-editor-dialog"/);
     assert.match(html, /id="csv-import-dialog"/);
     assert.match(html, /id="open-import-csv"/);
@@ -131,7 +139,7 @@ test("serves the app with security headers", async () => {
 });
 
 test("serves static assets and JS bundle", async () => {
-    for (const path of ["/favicon.svg", "/robots.txt", "/src/css/style.css", "/src/js/main.js"]) {
+    for (const path of ["/favicon.svg", "/og.png", "/robots.txt", "/src/css/style.css", "/src/js/main.js"]) {
         const response = await fetch(`${origin}${path}`);
         assert.equal(response.status, 200, path);
     }
@@ -141,6 +149,21 @@ test("serves static assets and JS bundle", async () => {
     assert.match(faviconBody, /aria-label="Medikan"/);
     assert.match(faviconBody, /<rect[^>]*rx="\d+"[^>]*fill="#171711"/i);
     assert.match(faviconBody, /M4\.25 6\.1V17\.9/);
+
+    const og = await fetch(`${origin}/og.png`);
+    assert.match(og.headers.get("content-type") ?? "", /^image\/png(?:;.*)?$/i);
+    assert.match(og.headers.get("cache-control") ?? "", /max-age=86400/);
+    const servedOg = Buffer.from(await og.arrayBuffer());
+    assert.equal(servedOg.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    assert.equal(servedOg.readUInt32BE(16), 1200);
+    assert.equal(servedOg.readUInt32BE(20), 630);
+    assert.equal(createHash("sha256").update(servedOg).digest("hex"), createHash("sha256").update(readFileSync(join(projectRoot, "public", "og.png"))).digest("hex"));
+
+    const robotsResponse = await fetch(`${origin}/robots.txt`);
+    const robotsText = await robotsResponse.text();
+    assert.match(robotsText, /user-agent:\s*\*/i);
+    assert.match(robotsText, /^allow:\s*\//im);
+    assert.doesNotMatch(robotsText, /^disallow:/im);
 });
 
 test("reports health without exposing secrets", async () => {

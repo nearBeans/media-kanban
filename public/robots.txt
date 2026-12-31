@@ -1,2 +1,4 @@
+# リンクプレビューでカードを表示するために、クロールは許可する。
+# 検索エンジンへの掲載は、ページの meta robots（noindex）で拒否している。
 User-agent: *
-Disallow: /
+Allow: /
