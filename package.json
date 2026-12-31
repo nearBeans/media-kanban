@@ -1,7 +1,7 @@
 {
   "name": "media_kanban",
   "version": "1.0.0",
-  "description": "Personal media tracking kanban board.",
+  "description": "Media tracking kanban board.",
   "private": true,
   "main": "build/server.mjs",
   "engines": {

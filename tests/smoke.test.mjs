@@ -100,6 +100,7 @@ test("serves the app with security headers", async () => {
     assert.match(html, /id="open-import-csv"/);
     assert.match(html, /id="initial-registration"/);
     assert.doesNotMatch(html, /name="inviteCode"/);
+    assert.doesNotMatch(html, /Gemini|Decision 2|\bAPI\b/);
 });
 
 test("serves static assets and JS bundle", async () => {
@@ -204,6 +205,6 @@ test("unknown API routes return JSON 404", async () => {
         const response = await fetch(`${origin}${path}`);
         assert.equal(response.status, 404, path);
         assert.equal(response.headers.get("cache-control"), "no-store");
-        assert.deepEqual(await response.json(), { error: "Not found." });
+        assert.deepEqual(await response.json(), { error: "ページが見つかりませんでした。" });
     }
 });

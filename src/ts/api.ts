@@ -119,16 +119,16 @@ function json(data: unknown, status = 200): Response {
 async function readLimitedJson(request: Request, limit: number): Promise<unknown | Response> {
     const contentLength = request.headers.get("content-length");
     if (contentLength !== null && Number(contentLength) > limit) {
-        return json({ error: "リクエストが大きすぎます。" }, 413);
+        return json({ error: "データが大きすぎて送信できません。" }, 413);
     }
     const text = await request.text();
     if (new TextEncoder().encode(text).byteLength > limit) {
-        return json({ error: "リクエストが大きすぎます。" }, 413);
+        return json({ error: "データが大きすぎて送信できません。" }, 413);
     }
     try {
         return JSON.parse(text) as unknown;
     } catch {
-        return json({ error: "有効なJSONのリクエスト本文が必要です。" }, 400);
+        return json({ error: "送信内容を確認して、もう一度お試しください。" }, 400);
     }
 }
 
@@ -223,12 +223,12 @@ function createAuth(env: Env) {
 function parseRegistrationRequest(value: unknown): { name: string } | Response {
     if (typeof value !== "object" || value === null || !("name" in value) ||
         typeof value.name !== "string") {
-        return json({ error: "A display name is required." }, 400);
+        return json({ error: "表示名を入力してください。" }, 400);
     }
 
     const name = value.name.trim();
     if (!name || name.length > 60) {
-        return json({ error: "The display name is invalid." }, 400);
+        return json({ error: "表示名は1〜60文字で入力してください。" }, 400);
     }
     return { name };
 }
@@ -684,7 +684,7 @@ async function createRegistrationToken(request: Request, env: Env): Promise<Resp
          VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+10 minutes'))`,
     ).bind(tokenHash, userId, registration.name).run();
     if (result.meta.changes !== 1) {
-        return json({ error: "Could not create a registration token." }, 500);
+        return json({ error: "アカウントを作成できませんでした。時間をおいてもう一度お試しください。" }, 500);
     }
     return json({ context: token });
 }
@@ -696,7 +696,7 @@ async function getSessionUser(
     const auth = createAuth(env);
     const session = await auth.api.getSession({ headers: request.headers });
     if (!session) {
-        return json({ error: "Authentication required." }, 401);
+        return json({ error: "ログインの有効期限が切れました。もう一度ログインしてください。" }, 401);
     }
     return { id: session.user.id, name: session.user.name };
 }
@@ -757,22 +757,22 @@ async function getCards(env: Env, user: { id: string; name: string }): Promise<R
 async function addCard(request: Request, env: Env, userId: string): Promise<Response> {
     const body: unknown = await request.json().catch(() => null);
     if (typeof body !== "object" || body === null) {
-        return json({ error: "A JSON request body is required." }, 400);
+        return json({ error: "入力内容を読み取れませんでした。もう一度お試しください。" }, 400);
     }
 
     if (!("title" in body) || typeof body.title !== "string") {
-        return json({ error: "A card title is required." }, 400);
+        return json({ error: "タイトルを入力してください。" }, 400);
     }
     const title = body.title.trim();
     if (!title || title.length > 100) {
-        return json({ error: "The title must contain between 1 and 100 characters." }, 400);
+        return json({ error: "タイトルは1〜100文字で入力してください。" }, 400);
     }
     if (!("status" in body) || typeof body.status !== "string" || !cardStatuses.has(body.status as CardStatus)) {
-        return json({ error: "A valid card status is required." }, 400);
+        return json({ error: "状態を選び直してください。" }, 400);
     }
     if (!("tags" in body) || !Array.isArray(body.tags) || body.tags.length === 0 ||
         !body.tags.every((tag: unknown) => typeof tag === "string" && cardTags.has(tag as CardTag))) {
-        return json({ error: "Select at least one valid tag." }, 400);
+        return json({ error: "メディアタイプを1つ以上選択してください。" }, 400);
     }
 
     const tags = [...new Set(body.tags as CardTag[])];
@@ -817,21 +817,21 @@ async function updateCard(
 ): Promise<Response> {
     const body: unknown = await request.json().catch(() => null);
     if (typeof body !== "object" || body === null) {
-        return json({ error: "A JSON request body is required." }, 400);
+        return json({ error: "入力内容を読み取れませんでした。もう一度お試しください。" }, 400);
     }
     if (!("title" in body) || typeof body.title !== "string") {
-        return json({ error: "A card title is required." }, 400);
+        return json({ error: "タイトルを入力してください。" }, 400);
     }
     const title = body.title.trim();
     if (!title || title.length > 100) {
-        return json({ error: "The title must contain between 1 and 100 characters." }, 400);
+        return json({ error: "タイトルは1〜100文字で入力してください。" }, 400);
     }
     if (!("status" in body) || typeof body.status !== "string" || !cardStatuses.has(body.status as CardStatus)) {
-        return json({ error: "A valid card status is required." }, 400);
+        return json({ error: "状態を選び直してください。" }, 400);
     }
     if (!("tags" in body) || !Array.isArray(body.tags) || body.tags.length === 0 ||
         !body.tags.every((tag: unknown) => typeof tag === "string" && cardTags.has(tag as CardTag))) {
-        return json({ error: "Select at least one valid tag." }, 400);
+        return json({ error: "メディアタイプを1つ以上選択してください。" }, 400);
     }
 
     const status = body.status as CardStatus;
@@ -844,7 +844,7 @@ async function updateCard(
          WHERE cards.id = ? AND boards.id = ? AND boards.owner_user_id = ?`,
     ).bind(cardId, boardId, userId).first<{ status: CardStatus; position: number }>();
     if (!existingCard) {
-        return json({ error: "Card not found." }, 404);
+        return json({ error: "作品が見つかりませんでした。画面を再読み込みしてください。" }, 404);
     }
 
     let position = existingCard.position;
@@ -870,7 +870,7 @@ async function updateCard(
         ).bind(cardId, tag)),
     ]);
     if (results[0]?.meta.changes !== 1) {
-        return json({ error: "Card not found." }, 404);
+        return json({ error: "作品が見つかりませんでした。画面を再読み込みしてください。" }, 404);
     }
 
     return json({ id: cardId, title, status, position, tags });
@@ -887,7 +887,7 @@ async function deleteCard(env: Env, userId: string, cardId: string): Promise<Res
            )`,
     ).bind(cardId, boardId, userId).run();
     if (result.meta.changes !== 1) {
-        return json({ error: "Card not found." }, 404);
+        return json({ error: "作品が見つかりませんでした。画面を再読み込みしてください。" }, 404);
     }
     return json({ success: true });
 }
@@ -895,10 +895,10 @@ async function deleteCard(env: Env, userId: string, cardId: string): Promise<Res
 async function reorderCards(request: Request, env: Env, userId: string): Promise<Response> {
     const body: unknown = await request.json().catch(() => null);
     if (typeof body !== "object" || body === null || !("cards" in body) || !Array.isArray(body.cards)) {
-        return json({ error: "A cards array is required." }, 400);
+        return json({ error: "並び順を保存できませんでした。画面を再読み込みしてください。" }, 400);
     }
     if (body.cards.length > 500) {
-        return json({ error: "A board cannot contain more than 500 cards." }, 400);
+        return json({ error: "ボードに追加できる作品は最大500件です。" }, 400);
     }
 
     const orders: CardOrder[] = [];
@@ -918,7 +918,7 @@ async function reorderCards(request: Request, env: Env, userId: string): Promise
             item.position < 0 ||
             seen.has(item.id)
         ) {
-            return json({ error: "The cards array contains an invalid order." }, 400);
+            return json({ error: "並び順を保存できませんでした。画面を再読み込みしてください。" }, 400);
         }
         seen.add(item.id);
         orders.push({ id: item.id, status: item.status as CardStatus, position: item.position });
@@ -934,7 +934,7 @@ async function reorderCards(request: Request, env: Env, userId: string): Promise
         currentCards.results.length !== orders.length ||
         currentCards.results.some((card) => !seen.has(card.id))
     ) {
-        return json({ error: "The board changed. Reload it before saving the new order." }, 409);
+        return json({ error: "ボードの内容が更新されました。画面を再読み込みしてから、もう一度お試しください。" }, 409);
     }
 
     const statements = orders.map((card) => env.DB.prepare(
@@ -978,7 +978,7 @@ function parseCsvAnalysisAnswer(answer: unknown, columnCount: number): CsvColumn
 async function analyzeCsvColumns(request: Request, env: Env): Promise<Response> {
     if (!env.GEMINI_API_KEY) {
         return json({
-            error: "Gemini APIキーが設定されていないため、列の自動判定は利用できません。手動で列を対応付けてください。",
+            error: "列の自動判定は現在利用できません。手動で列を対応付けてください。",
         }, 503);
     }
     const body = await readLimitedJson(request, 512 * 1024);
@@ -989,28 +989,28 @@ async function analyzeCsvColumns(request: Request, env: Env): Promise<Response> 
         !("headers" in body) || !Array.isArray(body.headers) ||
         body.headers.length === 0 || body.headers.length > maxCsvColumns ||
         !("sampleRows" in body) || !Array.isArray(body.sampleRows)) {
-        return json({ error: `列見出し（1〜${maxCsvColumns}列）とサンプル行が必要です。` }, 400);
+        return json({ error: "列の見出しとサンプル行を正しく読み取れませんでした。CSVを選び直してください。" }, 400);
     }
 
     const headers: string[] = [];
     for (const header of body.headers) {
         if (typeof header !== "string" || header.length > 120) {
-            return json({ error: "CSVの列見出しが長すぎるか、形式が正しくありません。" }, 400);
+            return json({ error: "列の見出しが長すぎるか、正しい形式ではありません。" }, 400);
         }
         headers.push(header.trim());
     }
     if (body.sampleRows.length > 5) {
-        return json({ error: "サンプル行は5行までです。" }, 400);
+        return json({ error: "列の自動判定に使えるサンプル行は5行までです。" }, 400);
     }
     const sampleRows: string[][] = [];
     for (const sampleRow of body.sampleRows) {
         if (!Array.isArray(sampleRow) || sampleRow.length !== headers.length) {
-            return json({ error: "サンプル行の列数がCSVの列数と一致しません。" }, 400);
+            return json({ error: "CSVの列数とサンプル行の列数が一致しません。CSVを選び直してください。" }, 400);
         }
         const row: string[] = [];
         for (const value of sampleRow) {
             if (typeof value !== "string" || value.length > 200) {
-                return json({ error: "サンプル行のセルが長すぎるか、形式が正しくありません。" }, 400);
+                return json({ error: "サンプルの内容が長すぎるか、正しい形式ではありません。" }, 400);
             }
             row.push(value);
         }
@@ -1072,27 +1072,27 @@ async function analyzeCsvColumns(request: Request, env: Env): Promise<Response> 
             signal: AbortSignal.timeout(25_000),
         });
     } catch {
-        return json({ error: "Geminiの列判定サービスに接続できませんでした。手動で列を対応付けてください。" }, 502);
+        return json({ error: "列の自動判定を利用できません。時間をおいてお試しになるか、手動で列を対応付けてください。" }, 502);
     }
     if (!upstream.ok) {
         if (upstream.status === 429) {
-            return json({ error: "Geminiの利用上限に達しました。時間をおいて再度お試しください。" }, 429);
+            return json({ error: "列の自動判定を利用できません。時間をおいて再度お試しください。" }, 429);
         }
         console.error("Gemini CSV column analysis failed.", upstream.status);
-        return json({ error: "Geminiで列を判定できませんでした。手動で列を対応付けてください。" }, 502);
+        return json({ error: "列を自動判定できませんでした。手動で列を対応付けてください。" }, 502);
     }
 
     const result: unknown = await upstream.json().catch(() => null);
     if (typeof result !== "object" || result === null ||
         !("answers" in result) || typeof result.answers !== "object" || result.answers === null) {
-        return json({ error: "Geminiの応答形式が想定と異なります。手動で列を対応付けてください。" }, 502);
+        return json({ error: "列を自動判定できませんでした。手動で列を対応付けてください。" }, 502);
     }
     const answers = result.answers;
     const title = "title_column" in answers ? parseCsvAnalysisAnswer(answers.title_column, headers.length) : null;
     const status = "status_column" in answers ? parseCsvAnalysisAnswer(answers.status_column, headers.length) : null;
     const tags = "tags_column" in answers ? parseCsvAnalysisAnswer(answers.tags_column, headers.length) : null;
     if (!title || !status || !tags) {
-        return json({ error: "Geminiの応答形式が想定と異なります。手動で列を対応付けてください。" }, 502);
+        return json({ error: "列を自動判定できませんでした。手動で列を対応付けてください。" }, 502);
     }
     return json({ title, status, tags });
 }
@@ -1115,7 +1115,7 @@ async function importCards(request: Request, env: Env, userId: string): Promise<
             !("status" in item) || typeof item.status !== "string" || !cardStatuses.has(item.status as CardStatus) ||
             !("tags" in item) || !Array.isArray(item.tags) || item.tags.length === 0 ||
             !item.tags.every((tag: unknown) => typeof tag === "string" && cardTags.has(tag as CardTag))) {
-            return json({ error: "インポートするカードに不正なタイトル・状態・タグがあります。" }, 400);
+            return json({ error: "インポートする作品に正しくない項目があります。内容を確認してください。" }, 400);
         }
         const title = item.title.trim();
         if (!title || title.length > 100) {
@@ -1183,7 +1183,7 @@ async function importCards(request: Request, env: Env, userId: string): Promise<
 async function handleApi(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (request.method !== "GET" && request.headers.get("origin") !== env.APP_ORIGIN) {
-        return json({ error: "Requests must come from this application's origin." }, 403);
+        return json({ error: "ページを再読み込みしてから、もう一度お試しください。" }, 403);
     }
 
     if (url.pathname === "/api/registration/context" && request.method === "POST") {
@@ -1249,7 +1249,7 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
         }
         const cardId = cardMatch[1];
         if (!cardId) {
-            return json({ error: "Card not found." }, 404);
+            return json({ error: "作品が見つかりませんでした。画面を再読み込みしてください。" }, 404);
         }
         return request.method === "PUT"
             ? updateCard(request, env, user.id, cardId)
@@ -1264,7 +1264,7 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
         return reorderCards(request, env, user.id);
     }
 
-    return json({ error: "Not found." }, 404);
+    return json({ error: "ページが見つかりませんでした。" }, 404);
 }
 
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
@@ -1277,7 +1277,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
         if (url.pathname.startsWith("/api/")) {
             return await handleApi(request, env);
         }
-        return json({ error: "Not found." }, 404);
+        return json({ error: "ページが見つかりませんでした。" }, 404);
     } catch (error) {
         console.error("Media Kanban request failed.", error);
         return json({ error: "処理を完了できませんでした。時間をおいて再度お試しください。" }, 500);

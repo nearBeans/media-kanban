@@ -223,22 +223,59 @@ function escapeCsvField(value: string): string {
     return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
+class UserFacingError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = "UserFacingError";
+    }
+}
+
+class ApiError extends UserFacingError {
+    readonly status: number;
+
+    constructor(message: string, status: number) {
+        super(message);
+        this.name = "ApiError";
+        this.status = status;
+    }
+}
+
+function getUserMessage(error: unknown, fallback: string): string {
+    if (error instanceof UserFacingError) {
+        return error.message;
+    }
+    console.error(error);
+    return fallback;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(url, {
-        ...init,
-        credentials: "same-origin",
-        headers: {
-            ...(init?.body ? { "Content-Type": "application/json" } : {}),
-            ...init?.headers,
-        },
-    });
+    let response: Response;
+    try {
+        response = await fetch(url, {
+            ...init,
+            credentials: "same-origin",
+            headers: {
+                ...(init?.body ? { "Content-Type": "application/json" } : {}),
+                ...init?.headers,
+            },
+        });
+    } catch (error) {
+        console.error("Network request failed.", error);
+        throw new UserFacingError("通信できませんでした。通信状況を確認して、もう一度お試しください。");
+    }
     const data: unknown = await response.json().catch(() => null);
     if (!response.ok) {
         const message =
             typeof data === "object" && data !== null && "error" in data && typeof data.error === "string"
                 ? data.error
-                : `Request failed (${response.status}).`;
-        throw new Error(message);
+                : "";
+        throw new ApiError(
+            message ||
+                (response.status >= 500
+                    ? "処理を完了できませんでした。時間をおいてもう一度お試しください。"
+                    : "操作を完了できませんでした。もう一度お試しください。"),
+            response.status,
+        );
     }
     return data as T;
 }
@@ -283,7 +320,7 @@ function parseCsv(text: string): string[][] {
                     index += 1;
                 }
             } else {
-                throw new Error("CSVの閉じ引用符の後に予期しない文字があります。");
+                throw new UserFacingError("CSVの閉じ引用符の後に予期しない文字があります。");
             }
             continue;
         }
@@ -303,30 +340,30 @@ function parseCsv(text: string): string[][] {
                 index += 1;
             }
         } else if (character === '"') {
-            throw new Error("CSVの引用符の位置が正しくありません。");
+            throw new UserFacingError("CSVの引用符の位置が正しくありません。");
         } else {
             field += character;
         }
     }
     if (quoted) {
-        throw new Error("CSVの引用符が閉じられていません。");
+        throw new UserFacingError("CSVの引用符が閉じられていません。");
     }
     row.push(field);
     if (row.some((value) => value.length > 0)) {
         rows.push(row);
     }
     if (rows.length < 2) {
-        throw new Error("ヘッダーと1件以上のデータ行があるCSVを選択してください。");
+        throw new UserFacingError("ヘッダーと1件以上のデータ行があるCSVを選択してください。");
     }
     const width = rows[0]?.length ?? 0;
     if (width === 0 || rows.some((values) => values.length !== width)) {
-        throw new Error("CSVの各行で列数が一致していません。");
+        throw new UserFacingError("CSVの各行で列数が一致していません。");
     }
     if (width > 100) {
-        throw new Error("CSVの列数は100列以下にしてください。");
+        throw new UserFacingError("CSVの列数は100列以下にしてください。");
     }
     if (rows.length - 1 > 100) {
-        throw new Error("一度にインポートできるのは100行までです。");
+        throw new UserFacingError("一度にインポートできるのは100行までです。");
     }
     return rows;
 }
@@ -629,11 +666,11 @@ function applyCsvColumnAnalysis(analysis: CsvColumnAnalysis): void {
         describeCsvColumnMatch("タグ", analysis.tags),
     ].join(" / ");
     if (analysis.title.column === null) {
-        importMessage.textContent = `Geminiで列を判定しました（${summary}）。タイトル列を手動で選択してください。`;
+        importMessage.textContent = `列を自動判定しました（${summary}）。タイトル列を手動で選択してください。`;
     } else if (csvImportRows.length === 0) {
-        importMessage.textContent = `Geminiで列を判定しました（${summary}）。タイトルが空のデータ行はありません。`;
+        importMessage.textContent = `列を自動判定しました（${summary}）。タイトルが空のデータ行はありません。`;
     } else {
-        importMessage.textContent = `Geminiで列を判定しました（${summary}）。${csvImportRows.length}件をプレビュー中です。内容を確認してください。`;
+        importMessage.textContent = `列を自動判定しました（${summary}）。${csvImportRows.length}件をプレビュー中です。内容を確認してください。`;
     }
 }
 
@@ -644,8 +681,8 @@ async function analyzeCsvColumns(): Promise<void> {
     const generation = csvLoadGeneration;
     isAnalyzingCsv = true;
     analyzeColumnsButton.disabled = true;
-    analyzeColumnsButton.textContent = "列を判定中…";
-    importMessage.textContent = "Geminiで列を判定しています…";
+    analyzeColumnsButton.textContent = "列を自動判定しています…";
+    importMessage.textContent = "列を自動判定しています…";
     try {
         const headers = csvHeaders.map((header, index) =>
             header.trim().slice(0, 100) || `列${index + 1}`,
@@ -667,21 +704,19 @@ async function analyzeCsvColumns(): Promise<void> {
         const status = parseCsvColumnMatch(record?.status);
         const tags = parseCsvColumnMatch(record?.tags);
         if (!title || !status || !tags) {
-            throw new Error("Geminiの列判定結果の形式が正しくありません。");
+            throw new UserFacingError("列を自動判定できませんでした。手動で列を対応付けてください。");
         }
         applyCsvColumnAnalysis({ title, status, tags });
     } catch (error) {
         if (generation !== csvLoadGeneration) {
             return;
         }
-        importMessage.textContent = error instanceof Error
-            ? error.message
-            : "Geminiで列を判定できませんでした。手動で列を対応付けてください。";
+        importMessage.textContent = getUserMessage(error, "列を自動判定できませんでした。手動で列を対応付けてください。");
     } finally {
         if (generation === csvLoadGeneration) {
             isAnalyzingCsv = false;
             analyzeColumnsButton.disabled = csvHeaders.length === 0;
-            analyzeColumnsButton.textContent = "Geminiで列を判定";
+            analyzeColumnsButton.textContent = "列を自動判定";
         }
     }
 }
@@ -924,6 +959,11 @@ async function loadBoard(): Promise<void> {
     boardSwipeHint.hidden = false;
     userBar.hidden = false;
     userName.textContent = result.user.name;
+    newAccountMessage.textContent = "";
+    setAuthMessage("");
+    if (location.hash) {
+        history.replaceState(null, "", `${location.pathname}${location.search}`);
+    }
     setAppMessage("");
     setBoardView("kanban");
     renderBoardCards(result.cards);
@@ -933,12 +973,12 @@ async function checkAuthentication(): Promise<void> {
     try {
         await loadBoard();
     } catch (error) {
-        if (error instanceof Error && error.message === "Authentication required.") {
+        if (error instanceof ApiError && error.status === 401) {
             newAccountMessage.textContent = "";
             showSignIn();
             return;
         }
-        showSignIn(error instanceof Error ? error.message : "ボードを読み込めませんでした。");
+        showSignIn(getUserMessage(error, "ボードを読み込めませんでした。通信状況を確認して、もう一度お試しください。"));
     }
 }
 
@@ -1163,9 +1203,13 @@ pageBoard.addEventListener("change", (event: Event) => {
             inline: "start",
         });
     }).catch(async (error: unknown) => {
-        setAppMessage(error instanceof Error ? error.message : "カードの移動を保存できませんでした。");
+        setAppMessage(getUserMessage(error, "カードの移動を保存できませんでした。もう一度お試しください。"));
         await loadBoard().catch((reloadError: unknown) => {
-            showSignIn(reloadError instanceof Error ? reloadError.message : "ボードを再読み込みできませんでした。");
+            if (reloadError instanceof ApiError && reloadError.status === 401) {
+                showSignIn();
+                return;
+            }
+            showSignIn(getUserMessage(reloadError, "ボードを再読み込みできませんでした。画面を再読み込みしてください。"));
         });
     });
 });
@@ -1221,7 +1265,7 @@ pageBoard.addEventListener("submit", async (event: SubmitEvent) => {
         renderCardTable();
         closeAddCardForm(target);
     } catch (error) {
-        setAppMessage(error instanceof Error ? error.message : "カードを保存できませんでした。");
+        setAppMessage(getUserMessage(error, "カードを保存できませんでした。もう一度お試しください。"));
     } finally {
         if (submitButton) {
             submitButton.disabled = false;
@@ -1308,9 +1352,13 @@ pageBoard.addEventListener("drop", (event: DragEvent) => {
     const insertionPoint = dropBefore?.parentElement === dropSection ? dropBefore : addArea;
     dropSection.insertBefore(draggedCard, insertionPoint ?? null);
     void saveCardOrder().catch(async (error: unknown) => {
-        setAppMessage(error instanceof Error ? error.message : "カードの並び順を保存できませんでした。");
+        setAppMessage(getUserMessage(error, "カードの並び順を保存できませんでした。もう一度お試しください。"));
         await loadBoard().catch((reloadError: unknown) => {
-            showSignIn(reloadError instanceof Error ? reloadError.message : "ボードを再読み込みできませんでした。");
+            if (reloadError instanceof ApiError && reloadError.status === 401) {
+                showSignIn();
+                return;
+            }
+            showSignIn(getUserMessage(reloadError, "ボードを再読み込みできませんでした。画面を再読み込みしてください。"));
         });
     });
 });
@@ -1333,11 +1381,12 @@ passkeyLogin.addEventListener("click", async () => {
     try {
         const result = await authClient.signIn.passkey();
         if (result.error) {
-            throw new Error(result.error.message || "パスキーでログインできませんでした。");
+            console.error("Passkey login failed.", result.error);
+            throw new UserFacingError("パスキーでログインできませんでした。登録した端末とブラウザで、もう一度お試しください。");
         }
         await loadBoard();
     } catch (error) {
-        setAuthMessage(error instanceof Error ? error.message : "パスキーでログインできませんでした。");
+        setAuthMessage(getUserMessage(error, "パスキーでログインできませんでした。登録した端末とブラウザで、もう一度お試しください。"));
     } finally {
         passkeyLogin.disabled = false;
     }
@@ -1398,9 +1447,7 @@ editCardForm.addEventListener("submit", async (event: SubmitEvent) => {
         cardEditor.close();
         setAppMessage("作品を更新しました。");
     } catch (error) {
-        editCardMessage.textContent = error instanceof Error
-            ? error.message
-            : "作品を保存できませんでした。";
+        editCardMessage.textContent = getUserMessage(error, "作品を保存できませんでした。もう一度お試しください。");
     } finally {
         buttons.forEach((button) => {
             button.disabled = false;
@@ -1463,20 +1510,16 @@ confirmDeleteButton.addEventListener("click", async () => {
             try {
                 latest = await requestJson<CardsResponse>("/api/cards");
             } catch (reconcileError) {
-                const details = reconcileError instanceof Error
-                    ? reconcileError.message
-                    : "削除状態を確認できませんでした。";
-                editCardMessage.textContent = `削除結果を確認できませんでした。画面を再読み込みして確認してください。(${details})`;
+                console.error("Card deletion reconciliation failed.", reconcileError);
+                editCardMessage.textContent = "削除できたか確認できませんでした。画面を再読み込みして確認してください。";
                 return;
             }
             currentCards = latest.cards;
             renderBoardCards(latest.cards);
             renderCardTable();
             if (latest.cards.some((current) => current.id === card.id)) {
-                const details = deleteError instanceof Error
-                    ? deleteError.message
-                    : "削除リクエストに失敗しました。";
-                editCardMessage.textContent = `作品を削除できませんでした。作品は一覧に残っています。(${details})`;
+                console.error("Card deletion failed.", deleteError);
+                editCardMessage.textContent = "作品を削除できませんでした。作品は一覧に残っています。もう一度お試しください。";
                 return;
             }
             deletionConfirmed = true;
@@ -1489,7 +1532,7 @@ confirmDeleteButton.addEventListener("click", async () => {
             renderCardTable();
             cardEditor.close();
             setAppMessage(deletionReconciled
-                ? "作品の削除済み状態を確認し、一覧を更新しました。"
+                ? "作品の削除を確認し、一覧を更新しました。"
                 : "作品を削除し、一覧を更新しました。");
         }
     } finally {
@@ -1559,9 +1602,9 @@ openCsvImportButton.addEventListener("click", () => {
     importColumnMapping.replaceChildren();
     importColumnMapping.hidden = true;
     importPreview.replaceChildren();
-    importMessage.textContent = "ファイルを選ぶと、列の対応付けとプレビューが表示されます。「Geminiで列を判定」で列を自動推定できます。";
+    importMessage.textContent = "ファイルを選ぶと、列の対応付けとプレビューが表示されます。「列を自動判定」で列の自動推定ができます。";
     analyzeColumnsButton.disabled = true;
-    analyzeColumnsButton.textContent = "Geminiで列を判定";
+    analyzeColumnsButton.textContent = "列を自動判定";
     submitImportButton.disabled = true;
     importDialog.showModal();
 });
@@ -1577,7 +1620,7 @@ importFileInput.addEventListener("change", async () => {
     importColumnMapping.hidden = true;
     importPreview.replaceChildren();
     analyzeColumnsButton.disabled = true;
-    analyzeColumnsButton.textContent = "Geminiで列を判定";
+    analyzeColumnsButton.textContent = "列を自動判定";
     submitImportButton.disabled = true;
     if (!file) {
         return;
@@ -1610,7 +1653,7 @@ importFileInput.addEventListener("change", async () => {
         importPreview.replaceChildren();
         analyzeColumnsButton.disabled = true;
         submitImportButton.disabled = true;
-        importMessage.textContent = error instanceof Error ? error.message : "CSVを読み込めませんでした。";
+        importMessage.textContent = getUserMessage(error, "CSVを読み込めませんでした。ファイルの内容を確認してください。");
     }
 });
 
@@ -1657,7 +1700,7 @@ submitImportButton.addEventListener("click", async () => {
         importDialog.close();
         setAppMessage(`${result.imported}件をインポートしました。重複のため${result.skipped}件をスキップしました。`);
     } catch (error) {
-        importMessage.textContent = error instanceof Error ? error.message : "カードをインポートできませんでした。";
+        importMessage.textContent = getUserMessage(error, "カードをインポートできませんでした。もう一度お試しください。");
     } finally {
         isImportingCsv = false;
         analyzeColumnsButton.disabled = csvHeaders.length === 0 || isAnalyzingCsv;
@@ -1714,9 +1757,10 @@ requestRecoveryCode.addEventListener("submit", async (event: SubmitEvent) => {
         recoveryCodeStatus.textContent = result.message;
         accountRecoveryForm.querySelector<HTMLInputElement>('input[name="recoveryCode"]')?.focus();
     } catch (error) {
-        recoveryEntryMessage.textContent = error instanceof Error
-            ? error.message
-            : "復旧コードを送信できませんでした。";
+        recoveryEntryMessage.textContent = getUserMessage(
+            error,
+            "復旧コードを送信できませんでした。メールアドレスを確認して、もう一度お試しください。",
+        );
     } finally {
         if (submitButton) {
             submitButton.disabled = false;
@@ -1748,7 +1792,8 @@ accountRecoveryForm.addEventListener("submit", async (event: SubmitEvent) => {
             createSession: true,
         });
         if (result.error) {
-            throw new Error(result.error.message || "復旧用パスキーを登録できませんでした。");
+            console.error("Passkey recovery failed.", result.error);
+            throw new UserFacingError("アカウントを復旧できませんでした。復旧コードを確認して、もう一度お試しください。");
         }
         accountRecoveryForm.reset();
         await loadBoard();
@@ -1756,9 +1801,10 @@ accountRecoveryForm.addEventListener("submit", async (event: SubmitEvent) => {
         requestRecoveryCode.reset();
         setAppMessage("アカウントを復旧しました。");
     } catch (error) {
-        recoveryCodeStatus.textContent = error instanceof Error
-            ? error.message
-            : "アカウントを復旧できませんでした。";
+        recoveryCodeStatus.textContent = getUserMessage(
+            error,
+            "アカウントを復旧できませんでした。復旧コードを確認して、もう一度お試しください。",
+        );
     } finally {
         if (submitButton) {
             submitButton.disabled = false;
@@ -1792,9 +1838,10 @@ openRecoveryDialogButton.addEventListener("click", async () => {
                 : "復旧用メールアドレスは未登録です。";
         recoveryStatusMessage.textContent = "";
     } catch (error) {
-        recoveryStatusMessage.textContent = error instanceof Error
-            ? error.message
-            : "復旧用メールアドレスの状態を確認できませんでした。";
+        recoveryStatusMessage.textContent = getUserMessage(
+            error,
+            "復旧用メールアドレスの状態を確認できませんでした。もう一度お試しください。",
+        );
     }
 });
 
@@ -1818,9 +1865,10 @@ manageRecoveryEmailForm.addEventListener("submit", async (event: SubmitEvent) =>
         recoveryStatusMessage.textContent = result.message;
         recoveryEmailStatusMessage.textContent = `確認待ち: ${email.trim()}`;
     } catch (error) {
-        recoveryStatusMessage.textContent = error instanceof Error
-            ? error.message
-            : "確認メールを送信できませんでした。";
+        recoveryStatusMessage.textContent = getUserMessage(
+            error,
+            "確認メールを送信できませんでした。時間をおいてもう一度お試しください。",
+        );
     } finally {
         if (submitButton) {
             submitButton.disabled = false;
@@ -1847,9 +1895,10 @@ verifyRecoveryEmailButton.addEventListener("click", async () => {
         emailConfirmedMessage.textContent = `確認済み: ${result.email}`;
         emailConfirmedDialog.showModal();
     } catch (error) {
-        recoveryStatusMessage.textContent = error instanceof Error
-            ? error.message
-            : "メールアドレスを確認できませんでした。";
+        recoveryStatusMessage.textContent = getUserMessage(
+            error,
+            "メールアドレスを確認できませんでした。もう一度お試しください。",
+        );
     } finally {
         verifyRecoveryEmailButton.disabled = false;
     }
@@ -1890,14 +1939,16 @@ setupForm.addEventListener("submit", async (event: SubmitEvent) => {
             createSession: true,
         });
         if (result.error) {
-            throw new Error(result.error.message || "パスキーを登録できませんでした。");
+            console.error("Passkey registration failed.", result.error);
+            throw new UserFacingError("パスキーを登録できませんでした。端末の画面で確認して、もう一度お試しください。");
         }
         setupForm.reset();
         await loadBoard();
     } catch (error) {
-        newAccountMessage.textContent = error instanceof Error
-            ? error.message
-            : "パスキーを登録できませんでした。";
+        newAccountMessage.textContent = getUserMessage(
+            error,
+            "パスキーを登録できませんでした。端末の画面で確認して、もう一度お試しください。",
+        );
     } finally {
         if (submitButton) {
             submitButton.disabled = false;
@@ -1910,11 +1961,12 @@ logOutButton.addEventListener("click", async () => {
     try {
         const result = await authClient.signOut();
         if (result.error) {
-            throw new Error(result.error.message || "ログアウトできませんでした。");
+            console.error("Sign out failed.", result.error);
+            throw new UserFacingError("ログアウトできませんでした。もう一度お試しください。");
         }
         showSignIn("ログアウトしました。");
     } catch (error) {
-        setAppMessage(error instanceof Error ? error.message : "ログアウトできませんでした。");
+        setAppMessage(getUserMessage(error, "ログアウトできませんでした。もう一度お試しください。"));
     } finally {
         logOutButton.disabled = false;
     }
