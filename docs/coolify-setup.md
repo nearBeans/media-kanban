@@ -84,9 +84,13 @@ Coolify の設定で最低限指定する。
 - **公開ポート**: `8787`
 - **ヘルスチェック**: `GET /healthz`
 
+`NODE_ENV` をビルド時にも見えるようにしている場合、ビルド段では `development` に上書きして開発用依存を必ずインストールする。TypeScript と esbuild は開発依存でしか入らないため。Coolify の明示的な HTTP ヘルスチェックを使う場合はランタイム側に `curl` が必要なので、Dockerfile で入れている（Node スリムイメージには既定で無い）。
+
 既存の Cloudflare Tunnel は `*.mofh.dev` を Traefik に送るだけなので、Traefik と Cloudflare で個別ルートを作る必要はない。Coolify のアプリ独自ドメインが有効になっていれば、既存のサーバーと同じ経路で `https://medikan.mofh.dev/` に到達する。
 
 ## 5. デプロイ後チェック
+
+> 2026-12-31 に自宅サーバーへ初回デプロイ済み。`/healthz`・静的ファイル・未認証 API の 401 までは確認した。初期アカウント作成は本人の実機パスキーが必要なため未実施のままにしている。
 
 ```bash
 curl -fsS https://medikan.mofh.dev/healthz
@@ -96,9 +100,9 @@ curl -I https://medikan.mofh.dev/api/cards
 
 次を確認する。
 
-- [ ] `/healthz` が `{"ok":true}` を返す
-- [ ] `/` が 200、セキュリティヘッダー付きで表示される
-- [ ] 未認証の `/api/cards` が 401 を返す
+- [x] `/healthz` が `{"ok":true}` を返す
+- [x] `/` が 200、セキュリティヘッダー付きで表示される
+- [x] 未認証の `/api/cards` が 401 を返す
 - [ ] パスキーで新規登録・ログインができる
 - [ ] カード作成・編集・移動・削除、表ビュー、CSV エクスポートが動く
 - [ ] CSV インポートの手動マッピングが動く（`GEMINI_API_KEY` 設定時は列自動判定も確認）
