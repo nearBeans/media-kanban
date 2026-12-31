@@ -189,32 +189,19 @@ function createAuthInstance(env: Env) {
                                  FROM registration_tokens
                                  WHERE token_hash = ? AND user_id = ?
                                    AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-                                   AND NOT EXISTS (SELECT 1 FROM registration_state WHERE id = 'initial')
-                                   AND NOT EXISTS (SELECT 1 FROM "user")`,
-                            ).bind(email, createdAt, createdAt, registration.tokenHash, user.id),
-                            env.DB.prepare(
-                                `INSERT INTO registration_state (id, userId)
-                                 SELECT 'initial', id FROM "user"
-                                 WHERE id = ? AND NOT EXISTS (
-                                     SELECT 1 FROM registration_state WHERE id = 'initial'
-                                 )`,
-                            ).bind(user.id),
+                                   AND NOT EXISTS (SELECT 1 FROM "user" WHERE id = ?)`,
+                            ).bind(email, createdAt, createdAt, registration.tokenHash, user.id, user.id),
                             env.DB.prepare(
                                 `DELETE FROM registration_tokens
-                                 WHERE token_hash = ? AND user_id = ?
-                                   AND EXISTS (
-                                       SELECT 1 FROM registration_state
-                                       WHERE id = 'initial' AND userId = ?
-                                   )`,
-                            ).bind(registration.tokenHash, user.id, user.id),
+                                 WHERE token_hash = ? AND user_id = ?`,
+                            ).bind(registration.tokenHash, user.id),
                         ]);
 
                         if (
                             results[0]?.meta.changes !== 1 ||
-                            results[1]?.meta.changes !== 1 ||
-                            results[2]?.meta.changes !== 1
+                            results[1]?.meta.changes !== 1
                         ) {
-                            throw new Error("Initial account registration has already been completed.");
+                            throw new Error("The registration token has already been used.");
                         }
                         return { userId: user.id };
                     },
@@ -654,7 +641,7 @@ async function getRegistrationToken(
     context: string | null | undefined,
 ): Promise<RegistrationToken> {
     if (!context) {
-        throw new Error("A valid initial registration token is required.");
+        throw new Error("A valid registration token is required.");
     }
 
     const tokenHash = await hashRegistrationToken(context);
@@ -662,11 +649,10 @@ async function getRegistrationToken(
         `SELECT token_hash AS tokenHash, user_id AS userId, name
          FROM registration_tokens
          WHERE token_hash = ? AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-           AND NOT EXISTS (SELECT 1 FROM registration_state WHERE id = 'initial')
          LIMIT 1`,
     ).bind(tokenHash).first<RegistrationToken>();
     if (!registration) {
-        throw new Error("The initial registration token is invalid or expired.");
+        throw new Error("The registration token is invalid or expired.");
     }
     return registration;
 }
@@ -683,7 +669,7 @@ function constantTimeEquals(candidate: string, expected: string): boolean {
 async function createRegistrationToken(request: Request, env: Env): Promise<Response> {
     const expectedCode = env.INITIAL_SETUP_CODE;
     if (!expectedCode) {
-        return json({ error: "Initial account registration is disabled." }, 403);
+        return json({ error: "Account registration is disabled." }, 403);
     }
 
     const body: unknown = await request.json().catch(() => null);
@@ -692,28 +678,23 @@ async function createRegistrationToken(request: Request, env: Env): Promise<Resp
         return registration;
     }
     if (!constantTimeEquals(registration.code, expectedCode)) {
-        return json({ error: "The initial registration code is invalid." }, 403);
+        return json({ error: "The registration code is invalid." }, 403);
     }
 
-    const state = await env.DB.prepare(
-        `SELECT id FROM registration_state WHERE id = 'initial'
-         UNION ALL SELECT id FROM "user" LIMIT 1`,
-    ).first();
-    if (state) {
-        return json({ error: "Initial account registration has already been completed." }, 409);
-    }
+    await env.DB.prepare(
+        `DELETE FROM registration_tokens
+         WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+    ).run();
 
     const token = randomHex(32);
     const tokenHash = await hashRegistrationToken(token);
     const userId = crypto.randomUUID();
     const result = await env.DB.prepare(
         `INSERT INTO registration_tokens (token_hash, user_id, name, expires_at)
-         SELECT ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+10 minutes')
-         WHERE NOT EXISTS (SELECT 1 FROM registration_state WHERE id = 'initial')
-           AND NOT EXISTS (SELECT 1 FROM "user")`,
+         VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+10 minutes'))`,
     ).bind(tokenHash, userId, registration.name).run();
     if (result.meta.changes !== 1) {
-        return json({ error: "Initial account registration has already been completed." }, 409);
+        return json({ error: "Could not create a registration token." }, 500);
     }
     return json({ context: token });
 }
@@ -1212,11 +1193,7 @@ async function importCards(request: Request, env: Env, userId: string): Promise<
 async function handleApi(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/api/setup-status" && request.method === "GET") {
-        const state = await env.DB.prepare(
-            `SELECT id FROM registration_state WHERE id = 'initial'
-             UNION ALL SELECT id FROM "user" LIMIT 1`,
-        ).first();
-        return json({ initialRegistrationAvailable: !state && Boolean(env.INITIAL_SETUP_CODE) });
+        return json({ registrationAvailable: Boolean(env.INITIAL_SETUP_CODE) });
     }
 
     if (request.method !== "GET" && request.headers.get("origin") !== env.APP_ORIGIN) {

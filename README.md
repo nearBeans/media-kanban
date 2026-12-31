@@ -34,7 +34,7 @@ Copy-Item .env.example .env
 
 - `APP_ORIGIN`: アプリの公開元オリジン。ローカルでは `http://localhost:8787`、本番は `https://medikan.mofh.dev`
 - `BETTER_AUTH_SECRET`: 32文字以上のランダムなシークレット
-- `INITIAL_SETUP_CODE`: 初回の1人目のみを登録可能にするためのコード
+- `INITIAL_SETUP_CODE`: 設定している間だけ、誰でもこのコードで何度でもアカウントを作成できる（無くすと新規登録を閉じる）
 - `RESEND_API_KEY`: 復旧メールを使う場合のみ
 - `GEMINI_API_KEY`: CSVの列自動判定を使う場合のみ
 
@@ -45,7 +45,7 @@ Copy-Item .env.example .env
 npm run dev
 ```
 
-初回のみ、ログイン画面の「アカウントの新規作成」から `INITIAL_SETUP_CODE` を入力してパスキーを登録する。
+設定している間は何人分でも、ログイン画面の「アカウントの新規作成」から `INITIAL_SETUP_CODE` を入力してパスキーを登録できる。変数を削除すれば新規受付を閉じられる。
 
 > ローカルでは必ず `http://localhost:8787` を開くこと。`127.0.0.1` は WebAuthn の RP ID として無効なため、パスキー登録・ログインが失敗する。
 

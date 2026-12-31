@@ -37,7 +37,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 
 | 変数 | 用途 | 既定値 |
 | --- | --- | --- |
-| `INITIAL_SETUP_CODE` | 初回のアカウント1人目のみ登録可能にするコード | 未設定 |
+| `INITIAL_SETUP_CODE` | 設定している間だけ新規登録を開き、同じコードで複数作れるようにする。無くすと閉じる | 未設定 |
 | `RESEND_API_KEY` | 復旧メール送信 | 未設定（未設定なら復旧メールは使えない） |
 | `GEMINI_API_KEY` | CSV の列判定 | 未設定（自動判定なしで手動マッピングのみ） |
 | `RESEND_FROM_EMAIL` | 復旧メールの From | `Media Kanban <recovery@medikan.mofh.dev>` |
@@ -62,7 +62,7 @@ node --env-file-if-exists=.env build/server.mjs
 APP_ORIGIN=http://localhost:8787
 NODE_ENV=development
 BETTER_AUTH_SECRET=ランダム値
-INITIAL_SETUP_CODE=一時的な初期登録コード
+INITIAL_SETUP_CODE=ローカルで使う共有コード（無くすと新規登録クローズ）
 ```
 
 必要なら明示的にマイグレーションだけ実行できる（サーバー起動時も自動適用される）。
@@ -90,7 +90,7 @@ Coolify の設定で最低限指定する。
 
 ## 5. デプロイ後チェック
 
-> 2026-12-31 に自宅サーバーへ初回デプロイ済み。`/healthz`・静的ファイル・未認証 API の 401 までは確認した。初期アカウント作成は本人の実機パスキーが必要なため未実施のままにしている。
+> 2026-12-31 に自宅サーバーへ初回デプロイ済み。`/healthz`・静的ファイル・未認証 API の 401・新規登録可否の確認までと、ローカル仮想パスキーでの2アカウント作成までは確認した。本番での実機パスキー操作は未実施のままにしている。
 
 ```bash
 curl -fsS https://medikan.mofh.dev/healthz
@@ -108,7 +108,7 @@ curl -I https://medikan.mofh.dev/api/cards
 - [ ] CSV インポートの手動マッピングが動く（`GEMINI_API_KEY` 設定時は列自動判定も確認）
 - [ ] 復旧用メールアドレスの確認メールが届く
 - [ ] パスキー紛失後にコード復旧で新しいパスキーを登録できる
-- [ ] 初期登録後、`INITIAL_SETUP_CODE` を環境変数から外し、再デプロイして2人目以降を拒否することを確認した
+- [ ] 必要になったら `INITIAL_SETUP_CODE` を環境変数から外し、再デプロイして新規登録を止められることを確認した
 
 ## 6. バックアップと復元
 

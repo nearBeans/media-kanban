@@ -117,11 +117,11 @@ test("reports health without exposing secrets", async () => {
     assert.deepEqual(await response.json(), { ok: true });
 });
 
-test("reports first-run setup availability", async () => {
+test("reports whether registration is available", async () => {
     const response = await fetch(`${origin}/api/setup-status`);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.deepEqual(await response.json(), { initialRegistrationAvailable: true });
+    assert.deepEqual(await response.json(), { registrationAvailable: true });
 });
 
 test("protects card endpoints", async () => {
@@ -170,7 +170,7 @@ test("protects CSV import endpoints", async () => {
     }
 });
 
-test("registration requires the setup code", async () => {
+test("registration accepts repeated use of the setup code", async () => {
     const wrongCode = await fetch(`${origin}/api/registration/context`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Origin: origin },
@@ -185,14 +185,24 @@ test("registration requires the setup code", async () => {
     });
     assert.equal(invalidBody.status, 400);
 
-    const accepted = await fetch(`${origin}/api/registration/context`, {
+    const first = await fetch(`${origin}/api/registration/context`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Origin: origin },
-        body: JSON.stringify({ code: "smoke-test-setup-code", name: "Tester" }),
+        body: JSON.stringify({ code: "smoke-test-setup-code", name: "First Tester" }),
     });
-    assert.equal(accepted.status, 200);
-    const body = await accepted.json();
-    assert.match(body.context, /^[0-9a-f]{64}$/);
+    assert.equal(first.status, 200);
+    const firstBody = await first.json();
+    assert.match(firstBody.context, /^[0-9a-f]{64}$/);
+
+    const second = await fetch(`${origin}/api/registration/context`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: origin },
+        body: JSON.stringify({ code: "smoke-test-setup-code", name: "Second Tester" }),
+    });
+    assert.equal(second.status, 200);
+    const secondBody = await second.json();
+    assert.match(secondBody.context, /^[0-9a-f]{64}$/);
+    assert.notEqual(firstBody.context, secondBody.context);
 });
 
 test("unknown API routes return JSON 404", async () => {
@@ -200,4 +210,85 @@ test("unknown API routes return JSON 404", async () => {
     assert.equal(response.status, 404);
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.deepEqual(await response.json(), { error: "Not found." });
+});
+
+test("disables registration when no code is configured", async () => {
+    const disabledPort = 8798;
+    const disabledOrigin = `http://127.0.0.1:${disabledPort}`;
+    const tempDir = mkdtempSync(join(tmpdir(), "media-kanban-no-registration-"));
+    let disabledServer;
+    let disabledExitCode = null;
+    let disabledStderr = "";
+
+    try {
+        disabledServer = spawn(process.execPath, [serverScript], {
+            cwd: projectRoot,
+            env: {
+                ...process.env,
+                NODE_ENV: "test",
+                PORT: String(disabledPort),
+                HOST: "127.0.0.1",
+                APP_ORIGIN: disabledOrigin,
+                DATABASE_PATH: join(tempDir, "media-kanban.sqlite"),
+                BETTER_AUTH_SECRET: "disabled-registration-secret-that-is-longer-than-32-characters",
+                RESEND_FROM_EMAIL: "Media Kanban <recovery@example.invalid>",
+                GEMINI_API_KEY: "",
+            },
+            stdio: ["ignore", "pipe", "pipe"],
+        });
+
+        disabledServer.stderr?.setEncoding("utf8");
+        disabledServer.stderr?.on("data", (chunk) => {
+            disabledStderr += chunk;
+        });
+        disabledServer.stdout?.setEncoding("utf8");
+        disabledServer.on("exit", (code) => {
+            disabledExitCode = code;
+        });
+
+        const deadline = Date.now() + 30_000;
+        let lastError;
+        while (Date.now() < deadline && disabledExitCode === null) {
+            try {
+                const health = await fetch(`${disabledOrigin}/healthz`);
+                if (health.ok) {
+                    break;
+                }
+                lastError = new Error(`Server responded with ${health.status}.`);
+            } catch (error) {
+                lastError = error;
+            }
+            await new Promise((resolvePromise) => setTimeout(resolvePromise, 150));
+        }
+
+        if (disabledExitCode !== null) {
+            throw new Error(`The local server exited with code ${disabledExitCode}.\n${disabledStderr}`);
+        }
+        const status = await fetch(`${disabledOrigin}/api/setup-status`);
+        assert.equal(status.status, 200);
+        assert.deepEqual(await status.json(), { registrationAvailable: false });
+
+        const context = await fetch(`${disabledOrigin}/api/registration/context`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: disabledOrigin },
+            body: JSON.stringify({ code: "anything", name: "Tester" }),
+        });
+        assert.equal(context.status, 403);
+        const body = await context.json();
+        assert.match(String(body.error ?? ""), /disabled/i);
+    } finally {
+        if (disabledServer) {
+            if (process.platform === "win32") {
+                spawnSync("taskkill", ["/pid", String(disabledServer.pid), "/t", "/f"], { stdio: "ignore" });
+            } else {
+                disabledServer.kill("SIGTERM");
+            }
+        }
+
+        try {
+            rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        } catch {
+            // Temporary directory cleanup is best-effort on Windows.
+        }
+    }
 });

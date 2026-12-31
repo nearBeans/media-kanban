@@ -935,9 +935,9 @@ async function checkAuthentication(): Promise<void> {
     } catch (error) {
         if (error instanceof Error && error.message === "Authentication required.") {
             try {
-                const setup = await requestJson<{ initialRegistrationAvailable: boolean }>("/api/setup-status");
-                setupForm.hidden = !setup.initialRegistrationAvailable;
-                newAccountMessage.textContent = setup.initialRegistrationAvailable
+                const registrationStatus = await requestJson<{ registrationAvailable: boolean }>("/api/setup-status");
+                setupForm.hidden = !registrationStatus.registrationAvailable;
+                newAccountMessage.textContent = registrationStatus.registrationAvailable
                     ? ""
                     : "新しいアカウントの登録は現在受け付けていません。";
                 showSignIn();
@@ -1879,7 +1879,7 @@ setupForm.addEventListener("submit", async (event: SubmitEvent) => {
     const name = new FormData(setupForm).get("name");
     const code = new FormData(setupForm).get("inviteCode");
     if (typeof name !== "string" || typeof code !== "string") {
-        newAccountMessage.textContent = "表示名と初回登録コードを入力してください。";
+        newAccountMessage.textContent = "表示名と登録用コードを入力してください。";
         return;
     }
 
