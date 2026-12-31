@@ -122,6 +122,7 @@ test("serves the app with security headers", async () => {
     assert.doesNotMatch(html, /id="account-name"/);
     assert.doesNotMatch(html, /class="account-actions"/);
     assert.doesNotMatch(html, /class="mobile-board-hint"/);
+    assert.match(html, /href="\/favicon\.svg\?v=[0-9a-f]{10}"/);
     assert.match(html, /src="src\/js\/main\.js\?v=[0-9a-f]{10}"/);
     assert.doesNotMatch(html, /id="app-message"/);
     assert.doesNotMatch(html, /id="analyze-csv-columns"/);

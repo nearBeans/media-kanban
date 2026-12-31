@@ -50,7 +50,9 @@ function assetVersion(path) {
 
 const styleVersion = assetVersion("dist/src/css/style.css");
 const scriptVersion = assetVersion("dist/src/js/main.js");
+const faviconVersion = assetVersion("dist/favicon.svg");
 const html = readFileSync("index.html", "utf8")
+    .replace('href="/favicon.svg"', `href="/favicon.svg?v=${faviconVersion}"`)
     .replace('href="src/css/style.css"', `href="src/css/style.css?v=${styleVersion}"`)
     .replace('src="src/js/main.js"', `src="src/js/main.js?v=${scriptVersion}"`);
 writeFileSync("dist/index.html", html);
