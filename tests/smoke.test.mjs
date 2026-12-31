@@ -99,6 +99,7 @@ test("serves the app with security headers", async () => {
     assert.match(html, /id="csv-import-dialog"/);
     assert.match(html, /id="open-import-csv"/);
     assert.match(html, /id="initial-registration"/);
+    assert.match(html, /src="src\/js\/main\.js\?v=[0-9a-f]{10}"/);
     assert.doesNotMatch(html, /name="inviteCode"/);
     assert.doesNotMatch(html, /Gemini|Decision 2|\bAPI\b/);
 });

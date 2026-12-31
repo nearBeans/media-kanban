@@ -1,4 +1,5 @@
-import { copyFileSync, cpSync, mkdirSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
 
 rmSync("dist", { recursive: true, force: true });
@@ -7,7 +8,6 @@ mkdirSync("dist/src/css", { recursive: true });
 mkdirSync("dist/src/js", { recursive: true });
 mkdirSync("build", { recursive: true });
 
-copyFileSync("index.html", "dist/index.html");
 copyFileSync("src/css/sanitize.css", "dist/src/css/sanitize.css");
 copyFileSync("src/css/style.css", "dist/src/css/style.css");
 cpSync("public", "dist", { recursive: true });
@@ -43,3 +43,14 @@ await Promise.all([
         outfile: "build/migrate.mjs",
     }),
 ]);
+
+function assetVersion(path) {
+    return createHash("sha256").update(readFileSync(path)).digest("hex").slice(0, 10);
+}
+
+const styleVersion = assetVersion("dist/src/css/style.css");
+const scriptVersion = assetVersion("dist/src/js/main.js");
+const html = readFileSync("index.html", "utf8")
+    .replace('href="src/css/style.css"', `href="src/css/style.css?v=${styleVersion}"`)
+    .replace('src="src/js/main.js"', `src="src/js/main.js?v=${scriptVersion}"`);
+writeFileSync("dist/index.html", html);
